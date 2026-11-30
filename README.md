@@ -12,7 +12,7 @@ Young Peloton helps European junior road cyclists, coaches and clubs discover U1
 - Interface in English, Slovenian, Italian, German and French (`?lang=sl|it|de|fr`); race names stay in their published language.
 
 ## Data limitations
-The 2026 archive was last updated October 22, 2026 and is not marked complete. Being listed does not guarantee U19 eligibility, exact venue, that a race took place, or that a cancellation has been updated. Map positions are approximate settlement, area or country centres, not race start coordinates. Confirm all dates, registrations and eligibility with the organizer.
+The 2026 season has ended; its archive is the source snapshot of October 22, 2026. 2027 races come from the official UCI junior calendar and from dates verified by the daily source sync. Being listed does not guarantee U19 eligibility, exact venue, that a race took place, or that a cancellation has been updated. Map positions are approximate settlement, area or country centres, not race start coordinates. Confirm all dates, registrations and eligibility with the organizer.
 
 Saved races are stored in the current browser only, not synced to an account.
 

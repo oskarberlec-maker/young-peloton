@@ -1,7 +1,7 @@
 import { createFileRoute } from '@tanstack/react-router';
 import {
   jsonResponse,pushConfigured,validSameOrigin,validateSubscription,
-  validSaved2026,saveSubscription,removeSubscription,
+  validSaved2026,validSavedRaces,saveSubscription,removeSubscription,
 } from '@/lib/push-server';
 
 export const Route = createFileRoute('/api/push-subscription')({
@@ -13,12 +13,13 @@ export const Route = createFileRoute('/api/push-subscription')({
       try {
         const raw=await request.text();
         if(raw.length>60000)return jsonResponse({error:'Payload too large'},413);
-        const data=JSON.parse(raw) as {subscription?:unknown;saved2026?:unknown};
+        const data=JSON.parse(raw) as {subscription?:unknown;saved2026?:unknown;saved?:unknown};
         const subscription=validateSubscription(data.subscription);
         const saved=validSaved2026(data.saved2026);
-        if(!subscription||!saved)return jsonResponse({error:'Invalid subscription or saved IDs'},400);
-        await saveSubscription(subscription,saved);
-        return jsonResponse({success:true,savedCount:saved.length});
+        const savedRaces=validSavedRaces(data.saved);
+        if(!subscription||!saved||!savedRaces)return jsonResponse({error:'Invalid subscription or saved IDs'},400);
+        await saveSubscription(subscription,saved,savedRaces);
+        return jsonResponse({success:true,savedCount:Math.max(saved.length,savedRaces.length)});
       }catch{
         return jsonResponse({error:'Could not save push subscription'},503);
       }

@@ -467,3 +467,29 @@ sources are accepted.
 
 Publication rules are unchanged; READER_VERSION stays 9 (FFC event pages,
 calendar seeds and redirected sources are rechecked daily anyway).
+
+## Place names, championships and sidebar dates (30 November 2026)
+
+Measured on the 30 November run: 0 new dates, 2 UCI calendar entries in
+`needs_manual_review`, and 10 `needs_reader_2027` items on `www.pzkol.pl`.
+
+**UCI venue is not a place name.** The UCI "venue" field is organiser free
+text: street addresses (`Stasegemsesteenweg 93`), club seats (`Siège Social`),
+people (`GILLET Jean-Louis`) or `TBC`. `core.clean_venue` keeps a venue only
+when it reads as a place name. `read_uci` no longer replaces a reviewed place
+(a place change also discards the map position); it only fills an empty one.
+New UCI editions use the cleaned venue or the linked 2026 place.
+
+**Championships per junior category.** World (`CM`) and continental (`CC`)
+championships span every category, so their competition dates are not the
+junior race days. They are entered by hand in `src/lib/uci-2027.ts` as one
+record per category (`uci-2027-81391-mj`, `uci-2027-81391-wj`). The UCI
+calendar loop counts them as `calendarChampionshipsKnown` instead of manual
+review, and `read_uci` never rewrites their dates with the envelope.
+
+**Sidebar dates are not race evidence.** pzkol.pl race pages list other
+upcoming events (`div.callendar-item`), e.g. January 2027 cyclo-cross races.
+`Page.sidebar_lines` marks that text and `has_year_dates` ignores it; the race's
+own `Data:` row is still read. Pages return to the weekly rotation after their
+next full read. The reader version is unchanged so this does not force a full
+re-read of every source.

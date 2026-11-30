@@ -1,6 +1,6 @@
 import { createFileRoute } from '@tanstack/react-router';
 import {
-  deliverOne,extractNew2027Confirmations,jsonResponse,listSubscriptions,
+  deliverOne,extractNew2027Confirmations,extractSavedRaceChanges,jsonResponse,listSubscriptions,
   pendingForSubscription,pushConfigured,removeSubscription,saveUpdatedSubscription,
 } from '@/lib/push-server';
 
@@ -24,8 +24,10 @@ export const Route = createFileRoute('/api/push-dispatch')({
       if(!pushConfigured())return jsonResponse({error:'Push service not configured'},503);
       try{
         const [history,overrides]=await Promise.all([loadJson('history.json'),loadJson('overrides.json')]);
-        const events=extractNew2027Confirmations(history,overrides);
-        if(!events.length)return jsonResponse({success:true,confirmations:0,attempted:0,sent:0});
+        const confirmations=extractNew2027Confirmations(history,overrides);
+        const changes=extractSavedRaceChanges(history,overrides,new Date().toISOString().slice(0,10));
+        const events=[...confirmations,...changes];
+        if(!events.length)return jsonResponse({success:true,confirmations:0,changes:0,attempted:0,sent:0});
         const subscriptions=await listSubscriptions();
         let sent=0,attempted=0,expired=0,errors=0;
         // Keep a bounded workload for serverless functions; remaining events
@@ -53,7 +55,7 @@ export const Route = createFileRoute('/api/push-dispatch')({
             await saveUpdatedSubscription(path,{...entry,sent:[...new Set(entry.sent)].slice(-800)});
           }
         }
-        return jsonResponse({success:true,confirmations:events.length,
+        return jsonResponse({success:true,confirmations:confirmations.length,changes:changes.length,
           subscribers:subscriptions.length,attempted,sent,expired,errors});
       }catch{
         return jsonResponse({error:'Daily notification check failed; no status reset'},503);

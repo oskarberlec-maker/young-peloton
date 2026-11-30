@@ -8,7 +8,7 @@ to publish a genuinely new 2027 UCI competition.
 import re
 from urllib.parse import urlsplit
 
-from core import Page, normalized, uci_dates
+from core import Page, clean_venue, normalized, uci_dates
 
 UCI_PATH = re.compile(r'/competition-details/2027/ROA/(\d+)')
 UCI_CLASSES = {'1.1', '2.1', '1.Ncup', '2.Ncup'}
@@ -135,11 +135,8 @@ def confirmed_uci_detail(body, candidate):
         return None
     # If UCI omitted the schedule entirely, the source is still the verified
     # official /raceCategory=MJ calendar, NOT an arbitrary competition URL.
-    venue = details.get('venue', '')
-    if not isinstance(venue, str) or len(venue) > 200 or any(c in venue for c in '<>'):
-        venue = ''
     return {'name': name.strip(), 'date': dates[0], 'enddate': dates[1],
-            'venue': venue.strip() if 'TBC' not in venue.upper() else '', 'uciClass': klass}
+            'venue': clean_venue(details.get('venue', '')), 'uciClass': klass}
 
 
 def edition_from_uci_calendar(candidate, details, now, linked=None):

@@ -46,6 +46,27 @@ export function applySourceUpdates(races: U19Race[], payload: unknown): U19Race[
   });
 }
 
+// Words that say nothing about which event it is ("La Bernaudeau Juniors" = "Bernaudeau Junior").
+const GENERIC_NAME_WORDS = new Set(('junior juniors juniores u19 u19h u19f mj wj men women femmes hommes h f m u '
+  + 'la le les l de des du d di del della da van der den the of et and a en sur grand prix gp classic classique '
+  + 'trophee trofeo trophy coupe cup france memorial souvenir edition eme ex federale').split(' '));
+export function eventNameTokens(name: string): Set<string> {
+  return new Set(name.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().split(/[^a-z0-9]+/)
+    .filter(w => w.length > 1 && !GENERIC_NAME_WORDS.has(w) && !/^\d+(eme|e|th|er)?$/.test(w)));
+}
+const sexGroup = (sex: string) => ({M:'U19M','Ž':'U19W'} as Record<string,string>)[sex] || sex;
+/** Same country, compatible category, overlapping dates and the same distinctive name words. */
+export function sameEvent(a: U19Race, b: U19Race): boolean {
+  if (a.countryCode !== b.countryCode) return false;
+  const sa = sexGroup(a.sex), sb = sexGroup(b.sex);
+  if (sa !== sb && !sa.includes('/') && !sb.includes('/')) return false;
+  if (a.date > (b.enddate || b.date) || b.date > (a.enddate || a.date)) return false;
+  const x = eventNameTokens(a.name), y = eventNameTokens(b.name);
+  if (!x.size || !y.size) return false;
+  const shared = [...x].filter(w => y.has(w)).length;
+  return shared === x.size || shared === y.size || shared / (x.size + y.size - shared) >= 0.5;
+}
+
 /** Add only complete, explicitly dated 2027 editions from the verified feed. */
 export function mergeConfirmed2027(races: U19Race[], payload: unknown): U19Race[] {
   const data = payload as {schemaVersion?:number; confirmed2027?:Record<string,U19Race>};
@@ -64,7 +85,8 @@ export function mergeConfirmed2027(races: U19Race[], payload: unknown): U19Race[
     if (r.state!=='active' || r.duplicate!==0 || r.bucket!=='confirmed' || typeof r.roadUnconfirmed!=='number') continue;
     if ((r.lat!==null && (typeof r.lat!=='number' || !Number.isFinite(r.lat) || Math.abs(r.lat)>90))
       || (r.lon!==null && (typeof r.lon!=='number' || !Number.isFinite(r.lon) || Math.abs(r.lon)>180))) continue;
-    if (identities.has(key(r))) continue;
+    // The same race often arrives from both the UCI and a federation calendar under different spellings.
+    if (identities.has(key(r)) || result.some(known => known.date.startsWith('2027-') && sameEvent(known, r))) continue;
     result.push({...r}); ids.add(id); identities.add(key(r));
   }
   return result;
