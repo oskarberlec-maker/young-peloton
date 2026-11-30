@@ -1,7 +1,8 @@
 import copy
 import json
 import unittest
-from core import extract, validate, changes_from_previous, uci_dates, canonical
+from core import Page, extract, validate, changes_from_previous, uci_dates, canonical
+from federation_calendar import has_2027_dates
 
 RACE = {'id':'uci-2027-81168','date':'2027-05-06','enddate':'2027-05-09','name':'Course de la Paix Juniors','place':'Old venue','state':'active'}
 
@@ -22,6 +23,23 @@ class Rules(unittest.TestCase):
         self.assertEqual(result['fields']['date'],'2027-05-06')
         with self.assertRaises(ValueError):
             extract(uci_page(category='Men Elite'), 'text/html', RACE, 'https://www.uci.org/competition-details/2027/ROA/81168')
+
+    def test_uci_venue_never_replaces_a_reviewed_place(self):
+        url = 'https://www.uci.org/competition-details/2027/ROA/81168'
+        self.assertNotIn('place', extract(uci_page(), 'text/html', RACE, url)['fields'])
+        self.assertEqual(extract(uci_page(), 'text/html', {**RACE,'place':''}, url)['fields']['place'], 'New venue')
+
+    def test_championship_envelope_never_rewrites_junior_race_days(self):
+        race = {**RACE,'id':'uci-2027-81391-mj'}
+        self.assertIsNone(extract(uci_page(klass='CC'), 'text/html', race, 'https://www.uci.org/competition-details/2027/ROA/81391'))
+
+    def test_upcoming_events_sidebar_is_not_race_date_evidence(self):
+        sidebar = ('<ul><li><div class="callendar-item"><span>03.01.2027</span><p><a href="/k/1">CX</a></p>'
+                   '<button><span></span></button></div><div class="callendar-details"><div class="well">x</div></div></li></ul>')
+        page = '<h1>Tour</h1><div class="box"><div>Data:</div><div>{}</div></div>' + sidebar
+        self.assertFalse(has_2027_dates(Page(page.format('2026-06-11 - 2026-06-14'))))
+        self.assertTrue(has_2027_dates(Page(page.format('2027-06-10 - 2027-06-13'))))
+        self.assertTrue(has_2027_dates(Page(sidebar + page.format('2027-06-10'))))
 
     def test_national_program_not_used_as_individual_date(self):
         race = {**RACE,'id':'AL-NC-20-M'}

@@ -51,6 +51,11 @@ def uci_dates(value):
     return dates[0], dates[-1]
 
 
+# Lists of *other* upcoming events shown beside a race page (pzkol.pl "callendar-item").
+# Their dates are kept as page text but are never evidence for the race itself.
+SIDEBAR_EVENT_CLASSES = ('callendar-item',)
+
+
 class Page(HTMLParser):
     def __init__(self, text):
         super().__init__(convert_charrefs=True)
@@ -60,6 +65,8 @@ class Page(HTMLParser):
         self.heading = None
         self.links = []
         self.anchor = None
+        self.sidebar_depth = 0
+        self.sidebar_lines = set()
         self.feed(text)
         self.event_fields = EventFields(text).fields
 
@@ -72,6 +79,10 @@ class Page(HTMLParser):
                 pass
         if tag in ('script', 'style'):
             self.skip += 1
+        if tag == 'div':
+            classes = (a.get('class') or '').split()
+            if self.sidebar_depth or any(c in SIDEBAR_EVENT_CLASSES for c in classes):
+                self.sidebar_depth += 1
         if tag == 'script' and a.get('type', '').lower() == 'application/ld+json':
             self.script = ''
         if tag in ('h1', 'h2'):
@@ -88,6 +99,8 @@ class Page(HTMLParser):
             self.script = None
         if tag in ('script', 'style'):
             self.skip = max(0, self.skip - 1)
+        if tag == 'div' and self.sidebar_depth:
+            self.sidebar_depth -= 1
         if tag in ('h1', 'h2') and self.heading is not None:
             self.headings.append(self.heading.strip())
             self.heading = None
@@ -99,6 +112,8 @@ class Page(HTMLParser):
         if self.script is not None:
             self.script += value
         if not self.skip and value.strip():
+            if self.sidebar_depth:
+                self.sidebar_lines.add(len(self.lines))
             self.lines.append(' '.join(value.split()))
             if self.heading is not None:
                 self.heading += value
@@ -165,6 +180,40 @@ class EventFields(HTMLParser):
                 break
 
 
+STREET_WORDS = re.compile(
+    r"(straat|steenweg|stra(ss|ß)e|laan\b|\brue\b|\bvia\b|\bviale\b|\bcalle\b|\bavenue\b"
+    r"|\bplace\b|\bpiazza\b|\bul\.|\bulica\b)", re.I)
+ORGANISATION_WORDS = re.compile(
+    r"(federa|siège|headquarters|stabilimento|amicale|centrum|centre culturel|lycée|"
+    r"\bhouse\b|\bclub\b|\bsport\b|\bcomité\b|\bvelo\b|\bv\.?c\b|\bteam\b)", re.I)
+PLACEHOLDER_VENUES = {'markt', 'grote markt', 'centre', 'centro', 'start', 'finish'}
+
+
+def clean_venue(venue):
+    """Keep a UCI venue only when it reads as a place name.
+
+    UCI "venue" is free text typed by organisers: it is often a street address,
+    a club seat, a person's name or "TBC". Those are not shown as the race place;
+    the linked 2026 place (or the country) is used instead.
+    """
+    if not isinstance(venue, str):
+        return ''
+    venue = ' '.join(venue.split())
+    venue = re.sub(r'^(comune di|commune de|gemeente|ville de)\s+', '', venue, flags=re.I)
+    words = re.split(r'[\s\-]+', venue)
+    if (not venue or len(venue) > 60 or any(c in venue for c in '<>"\'')
+            or 'TBC' in venue.upper() or any(c.isdigit() for c in venue)
+            or STREET_WORDS.search(venue) or ORGANISATION_WORDS.search(venue)
+            or any(len(w) >= 4 and w.isupper() for w in words)
+            or venue.lower() in PLACEHOLDER_VENUES):
+        return ''
+    return venue
+
+
+# World (CM) and continental (CC) championships: one record per junior category.
+CHAMPIONSHIP_CLASSES = ('CM', 'CC')
+
+
 def read_uci(page, race, url):
     props = page.props.get('CompetitionDetailsModule', {})
     details = props.get('competitionDetails', {})
@@ -179,12 +228,18 @@ def read_uci(page, race, url):
         raise ValueError('UCI record no longer explicitly confirms Men Junior')
     start, end = uci_dates(details.get('dates', ''))
     klass = details.get('competitionClass', '').split(' - ')[0]
+    if klass in CHAMPIONSHIP_CLASSES:
+        # The competition dates span every category; junior race days are kept by hand.
+        return None
     if klass not in ('1.1', '2.1', '1.Ncup', '2.Ncup'):
         raise ValueError('UCI class changed outside supported junior classes')
     fields = {'date': start, 'enddate': end, 'name': details['name'], 'liveLevel': 'uci', 'uciClass': klass}
-    # UCI venue is sometimes an organiser address; do not invent map coordinates.
-    if details.get('venue') and 'TBC' not in details['venue']:
-        fields['place'] = details['venue']
+    # UCI venue is free text (often an organiser address). Only fill a missing
+    # place with a clean place name: replacing a reviewed place would also
+    # discard its map position.
+    venue = clean_venue(details.get('venue', ''))
+    if venue and not race.get('place'):
+        fields['place'] = venue
     return {'fields': fields, 'adapter': 'uci-competition-v1', 'confidence': 'exact'}
 
 

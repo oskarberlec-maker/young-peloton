@@ -36,7 +36,7 @@ async function sendSubscription(subscription:PushSubscription):Promise<void> {
   const response=await fetch('/api/push-subscription',{
     method:'POST',
     headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({subscription:subscription.toJSON(),saved2026:saved2026()}),
+    body:JSON.stringify({subscription:subscription.toJSON(),saved2026:saved2026(),saved:readLocalSavedIds()}),
   });
   if(!response.ok)throw new Error('Could not register this device for notifications.');
 }

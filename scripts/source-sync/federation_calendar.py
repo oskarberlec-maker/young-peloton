@@ -132,7 +132,9 @@ def has_2027_dates(page):
 def has_year_dates(page, year):
     """Detect date-shaped evidence, never a bare footer/copyright year."""
     import json
-    text = '\n'.join(page.lines) + '\n' + json.dumps(page.ld) + '\n' + json.dumps(page.props)
+    sidebar = getattr(page, 'sidebar_lines', set())
+    lines = [line for i, line in enumerate(page.lines) if i not in sidebar]
+    text = '\n'.join(lines) + '\n' + json.dumps(page.ld) + '\n' + json.dumps(page.props)
     year = re.escape(str(year))
     return bool(re.search(r'\b' + year + r'-\d{2}-\d{2}\b|\b\d{1,2}[/.]\d{1,2}[/.]' + year +
                           r'\b|\b\d{1,2}\s+[A-Za-zÀ-ÿ]+\s+' + year + r'\b', text))

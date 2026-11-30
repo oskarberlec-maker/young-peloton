@@ -113,7 +113,8 @@ function eventJsonLd(race: U19Race, url: string) {
       '@type': 'Place',
       name: englishPlace(race.place) || countryLabel(race.countryCode, race.country),
       address: { '@type': 'PostalAddress', addressLocality: englishPlace(race.place) || undefined, addressCountry: race.countryCode || undefined },
-      ...(race.lat != null && race.lon != null ? { geo: { '@type': 'GeoCoordinates', latitude: race.lat, longitude: race.lon } } : {}),
+      // Country centres are map placeholders, not the venue: never publish them as event coordinates.
+      ...(race.lat != null && race.lon != null && (race.precision === 'town' || race.precision === 'area') ? { geo:{ '@type': 'GeoCoordinates', latitude: race.lat, longitude: race.lon } } : {}),
     },
     ...(safeUrl(race.sourceUrl) ? { sameAs: race.sourceUrl } : {}),
     image: OG_IMAGE,

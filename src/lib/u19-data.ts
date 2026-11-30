@@ -107,7 +107,9 @@ export async function loadU19Races(onProgress?: (loaded:number,total:number)=>vo
   }
   if(signal?.aborted)throw new DOMException('Aborted','AbortError');
   const payload=await updates;
-  let races: U19Race[] = applySourceUpdates(year===2026?base.races:mergeConfirmed2027(base.races,payload),payload).map(r=>correctDiscipline({...r}));
+  // Duplicate detection needs the current (updated) dates, so updates are applied
+  // before merging new editions and again for any override of a merged edition.
+  let races: U19Race[] = (year===2026?applySourceUpdates(base.races,payload):applySourceUpdates(mergeConfirmed2027(applySourceUpdates(base.races,payload),payload),payload)).map(r=>correctDiscipline({...r}));
   if(year!==2026){
     try{
       const response=await fetch(dataUrl('/data/2027/edition-links.json'),{signal:signal??null});

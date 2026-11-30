@@ -97,9 +97,9 @@ function SavedPage() {
         <p className="mt-3 max-w-2xl text-muted-foreground">Tap Save on any race to keep it here. Your list is stored in this browser, not in an online account. It is not synced to other devices.</p>
       </div>
       <p className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">
-        Clearing your browser's website data or using another browser or device can remove this list. Export a backup to keep a copy. Previously cloud-saved races are not automatically transferred.
+        Clearing your browser's website data or using another browser or device can remove this list. Export a backup to keep a copy.
       </p>
-      <PushNotificationPanel savedCount={saved.filter(id=>!id.startsWith('uci-2027-')&&!id.startsWith('confirmed-2027-')).length} />
+      <PushNotificationPanel savedCount={saved.length} />
       <SavedRaceAlertsPanel savedCount={saved.length} />
       <section className="space-y-4" aria-label="Saved races">
         <div className="flex flex-wrap items-center justify-between gap-3">

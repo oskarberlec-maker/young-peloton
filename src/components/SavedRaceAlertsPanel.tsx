@@ -56,8 +56,8 @@ export function SavedRaceAlertsPanel({ savedCount }: { savedCount: number }) {
       <div>
         <h2 className="flex items-center gap-2 text-xl font-bold"><Bell size={19}/> Notifications for saved races</h2>
         <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
-          Receive an alert when a race saved from 2026 gets its official date for 2027.
-          No account or Supabase required. Other race changes are checked when you open Young Peloton.
+          Changes to your saved races are compared on this device whenever you open Young Peloton.
+          No account is needed.
         </p>
       </div>
       <button type="button" disabled={working || savedCount===0} onClick={() => void checkNow()}
@@ -67,7 +67,7 @@ export function SavedRaceAlertsPanel({ savedCount }: { savedCount: number }) {
     </div>
     <p className="text-xs text-muted-foreground">
       General changes to saved race data are checked whenever Young Peloton is open.
-      For notifications about confirmed 2027 editions while the app is closed, use the separate 2027 push section above.
+      To be notified while the app is closed, enable push alerts above.
       Last comparison: {lastCheck ? new Date(lastCheck).toLocaleString('en-GB') : 'not checked yet'}.
     </p>
     {message && <p role="status" className="text-sm text-sky-800">{message}</p>}

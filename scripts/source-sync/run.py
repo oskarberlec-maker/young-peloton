@@ -514,6 +514,10 @@ def run(args):
             counts['calendarNewCandidates2027'] = 0
             for candidate in candidates:
                 rid = candidate['id']
+                if rid not in by_id and any(known.startswith(rid + '-') for known in by_id):
+                    # A championship already entered per junior category (e.g. uci-2027-81391-mj).
+                    counts['calendarChampionshipsKnown'] = counts.get('calendarChampionshipsKnown', 0) + 1
+                    continue
                 if rid not in by_id:
                     counts['calendarNewCandidates2027'] += 1
                 try:

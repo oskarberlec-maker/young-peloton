@@ -10,6 +10,7 @@ import unittest
 from unittest.mock import patch
 
 import run
+from core import clean_venue
 from uci_discovery import (
     calendar_entries, confirmed_uci_detail, edition_from_uci_calendar,
     matching_2026_edition,
@@ -67,6 +68,16 @@ class UciDiscovery(unittest.TestCase):
         self.assertIsNone(confirmed_uci_detail(details(dates='06 May 2027'),candidate))
         self.assertIsNone(confirmed_uci_detail(details(category='Men Elite'),candidate))
         self.assertIsNone(confirmed_uci_detail(details(klass='1.2'),candidate))
+
+    def test_venue_keeps_place_names_and_drops_addresses_seats_and_people(self):
+        for venue in ['Kuurne','Les Herbiers','Ruy-Montceau','Forte dei Marmi','Grudziądz']:
+            self.assertEqual(clean_venue(venue),venue)
+        self.assertEqual(clean_venue('Comune di Luni'),'Luni')
+        self.assertEqual(clean_venue('  Menin '),'Menin')
+        for venue in ['Stasegemsesteenweg 93','Mopertingenstraat','Rue Père Damien 5','Via dei Fiori, 14',
+                      'Siège Social','Headquarters of the Course de la Paix Juniors','Cultureel Centrum de Halle',
+                      'GILLET Jean-Louis','STABILIMENTO TOP AUTOMAZIONI','"TBC" (à confirmer)','Markt',None]:
+            self.assertEqual(clean_venue(venue),'',venue)
 
     def test_exact_name_and_country_link_to_2026_or_are_left_unlinked(self):
         candidate=calendar_entries(calendar([calendar_event()]))[0]
