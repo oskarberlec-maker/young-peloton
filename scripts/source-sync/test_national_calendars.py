@@ -251,6 +251,84 @@ class Matching(unittest.TestCase):
         self.assertEqual(out['review'][-1]['category'], 'safety_circuit_breaker')
 
 
+def knwu_race(rid, event, date, status='Approved', discipline='Wegwielrennen', categories=(('U19 (2e jaars Junior)', 'Male'),),
+              event_name='68e Ronde van Pijnacker', name='Klasse 1/Junioren (M)', classification='Nationale wedstrijd'):
+    return {'id': rid, 'eventId': event, 'date': date + 'T14:00:00', 'status': status, 'disciplineName': discipline,
+            'eventName': event_name, 'name': name, 'classificationName': classification,
+            'raceCategories': [{'categoryName': n, 'categoryGender': g} for n, g in categories]}
+
+
+class KnwuCalendar(unittest.TestCase):
+    def setUp(self):
+        self.reader = nc.KNWU()
+        self.url = self.reader.seeds()[0]
+
+    def body(self, items, total=None):
+        return json.dumps({'totalCount': len(items) if total is None else total, 'items': items})
+
+    def test_seed_asks_for_junior_road_races_newest_first(self):
+        self.assertIn('sorting=date+desc', self.url)
+        self.assertIn('raceDisciplineIds%5B0%5D.value=1', self.url)
+        self.assertIn('raceCategoryIds%5B7%5D.value=182', self.url)
+        self.assertEqual(self.reader.headers['X-FederationID'], nc.KNWU.FEDERATION)
+
+    def test_pagination_stops_below_the_season(self):
+        items = [knwu_race(i, 1, '2027-05-01') for i in range(100)]
+        _, more = self.reader.parse(self.body(items, 400), self.url)
+        self.assertEqual(more, [self.reader.page_url(100)])
+        items[-1] = knwu_race(99, 1, '2026-12-30')
+        _, more = self.reader.parse(self.body(items, 400), self.url)
+        self.assertEqual(more, [])
+        self.assertEqual(self.reader.parse('oops', self.url), ([], []))
+
+    def test_events_are_grouped_per_sex_and_only_approved_races_count(self):
+        items = [knwu_race(1, 30, '2027-08-21'),
+                 knwu_race(2, 30, '2027-08-21', categories=(('U18 (1e jaars Junior)', 'Female'), ('Elite', 'Female')),
+                           name='Junioren, Nieuwelingen (V)'),
+                 knwu_race(3, 31, '2027-06-01', status='Pending'),
+                 knwu_race(4, 32, '2027-06-02', discipline='Veldrijden'),
+                 knwu_race(5, 33, '2027-07-01', categories=(('Elite', 'Male'),)),
+                 knwu_race(6, 34, '2027-05-01', classification='UCI Class 1'),
+                 knwu_race(7, 35, '2027-05-14', name='Etappe 1'), knwu_race(8, 35, '2027-05-16', name='Etappe 3')]
+        entries, _ = self.reader.parse(self.body(items), self.url)
+        by_id = {e['eventId']: e for e in self.reader.finalize(entries)}
+        self.assertEqual(by_id['30-U19M']['name'], '68e Ronde van Pijnacker — Klasse 1/Junioren (M)')
+        self.assertEqual(by_id['30-U19W']['sexes'], {'U19W'})
+        self.assertTrue(by_id['31-U19M']['pending'])
+        self.assertFalse(by_id['32-U19M']['road'])
+        self.assertEqual(by_id['33-none']['sexes'], set())
+        self.assertTrue(by_id['34-U19M']['uci'])
+        self.assertEqual((by_id['35-U19M']['date'], by_id['35-U19M']['enddate'], by_id['35-U19M']['name']),
+                         ('2027-05-14', '2027-05-16', '68e Ronde van Pijnacker'))
+        self.assertEqual(by_id['30-U19M']['sourceUrl'], 'https://mijn.knwu.nl/calendar/events/30')
+
+    def test_matching_uses_the_event_part_of_the_name(self):
+        races = [race('NL-KNWU-98111-M', '67e Ronde van Pijnacker — Klasse 1 (M)', '2026-08-22', country='NL'),
+                 race('NL-KNWU-98112-M', '67e Ronde van Pijnacker — Junioren (M)', '2026-08-22', country='NL'),
+                 race('NL-KNWU-98113-Ž', '67e Ronde van Pijnacker — Dames', '2026-08-22', country='NL', sex='Ž')]
+        entries, _ = self.reader.parse(self.body([knwu_race(1, 30, '2027-08-21'), knwu_race(2, 30, '2027-08-21', status='Pending',
+                                                  categories=(('U19 (2e jaars Junior)', 'Female'),))]), self.url)
+        out = run_plan(self.reader.finalize(entries), races, self.reader)
+        self.assertEqual(len(out['newEditions']), 1)  # two classes of one event on one day are one event
+        new = out['newEditions'][0]['newEdition']
+        self.assertEqual((new['source2026Id'], new['officialEventId'], new['date']),
+                         ('NL-KNWU-98111-M', 'NL-KNWU-30-U19M', '2027-08-21'))
+        self.assertEqual(out['stats']['KNWU']['notYetApproved'], 1)
+
+    def test_headers_reach_the_fetcher(self):
+        seen = {}
+
+        class HeaderFetcher(Fetcher):
+            def get(self, url, previous, headers=None):
+                seen[url] = headers
+                return super().get(url, previous)
+
+        fetcher = HeaderFetcher({self.url: self.body([knwu_race(1, 30, '2027-08-21')])})
+        results, review = nc.read_calendars(fetcher, [self.reader])
+        self.assertEqual(seen[self.url]['X-FederationID'], nc.KNWU.FEDERATION)
+        self.assertEqual((len(results['KNWU']['entries']), review), (1, []))
+
+
 class Cleanup(unittest.TestCase):
     def test_reasons(self):
         cases = {

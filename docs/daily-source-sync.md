@@ -27,6 +27,7 @@ calendar of:
 | FCI (IT) | monthly road search `ricerca-gare/?site=strada_it&anno2=2027`, all pages; event page for stage-race end dates and cancellations | class `(1.14)`/`(2.14)` Juniores, `(1.16)` Donne Juniores, UCI `MJ`/`WJ` |
 | RFEC (ES) | season page `smartweb/seccion/calendario/rfec/2027` | discipline Carretera, categories `Junior` / `Junior fem.` |
 | Cycling Vlaanderen (BE) | `races.json` for 2027 (the data behind the public kalender); requests not yet approved are ignored | categories `1.14*`, `2.14*`, `MJ*` / `1.16`, `1.16J`, `WJ*` |
+| KNWU (NL) | Foys platform API behind mijn.knwu.nl (`cycling/public-api/v1/races`, junior road categories, newest first; federation ID from the public app configuration); only Approved/Scheduled races, one entry per event and sex | categories U18/U19 (1e/2e jaars Junior), Men/Women Junior 17/18 |
 
 An entry matches a known race only by country, sex (from the junior category)
 and the official name without edition numbers, years and junior labels
@@ -50,8 +51,12 @@ reported as `unsupported_or_changed`. First live read (6 December 2026):
 FCI 42 junior road entries, RFEC 94, Cycling Vlaanderen 13 → 65 new 2027
 editions, 18 confirmations of existing ones, 2 ambiguous review items.
 
-Not yet covered: KNWU (NL) renders its calendar in the browser from the Foys
-platform API, and rad-net (DE) and British Cycling deny automated access.
+KNWU names are "<event> — <race>"; only the event part is matched, and several
+classes of one event on the same day count as one event. On 6 December 2026
+KNWU listed 146 junior road races for 2027, none approved yet; with approval
+about 77 would match known races.
+
+Not yet covered: rad-net (DE) and British Cycling deny automated access.
 
 ---
 

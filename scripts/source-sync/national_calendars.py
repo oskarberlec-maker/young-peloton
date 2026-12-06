@@ -64,6 +64,13 @@ def calendar_key(name):
     return ' '.join(tokens)
 
 
+def race_key(country, name):
+    """KNWU race names are "<event> — <race>"; the race part changes every year."""
+    if country == 'NL':
+        name = (name or '').split(' — ')[0]
+    return calendar_key(name)
+
+
 def distinctive(key):
     return {t for t in key.split() if len(t) >= 4 and t not in STOPWORDS}
 
@@ -259,7 +266,98 @@ class CyclingVlaanderen:
         return False
 
 
-READERS = (FCI(), RFEC(), CyclingVlaanderen())
+class KNWU:
+    """KNWU (NL): mijn.knwu.nl renders its calendar from the Foys platform API.
+
+    The federation ID is published in the public app configuration of
+    mijn.knwu.nl (api.foys.io/foys/api/v2/pub/my-environment/a2ba11d9-...).
+    Junior road races are listed newest first; reading stops below the season.
+    Only approved races count: organisers enter "Draft"/"Pending" races long
+    before KNWU approves them.
+    """
+    name, country, adapter = 'KNWU', 'NL', 'national-calendar-knwu-v1'
+    host = 'api.foys.io'
+    FEDERATION = '2e38d9ea-84bb-452a-b58b-669352b0a2c6'
+    headers = {'X-FederationID': FEDERATION, 'X-OrganisationId': FEDERATION, 'Accept': 'application/json'}
+    # U18/U19 (1e/2e jaars Junior) and Men/Women Junior 17/18, both genders.
+    JUNIOR_CATEGORIES = (26, 27, 28, 29, 143, 144, 181, 182)
+    APPROVED = {'Approved', 'Scheduled', 'Finished'}
+    PAGE, MAX_SKIP = 100, 3000
+    BASE = 'https://api.foys.io/cycling/public-api/v1/races?'
+
+    def page_url(self, skip):
+        query = [('sorting', 'date desc'), ('maxResultCount', self.PAGE), ('skipCount', skip),
+                 ('raceDisciplineIds[0].value', 1)]
+        query += [(f'raceCategoryIds[{i}].value', c) for i, c in enumerate(self.JUNIOR_CATEGORIES)]
+        return self.BASE + urlencode(query)
+
+    def seeds(self):
+        return [self.page_url(0)]
+
+    @staticmethod
+    def sexes(race):
+        result = set()
+        for category in race.get('raceCategories') or []:
+            if re.search(r'junior|\bu1[89]\b', str(category.get('categoryName', '')), re.I):
+                result |= {'Male': {'U19M'}, 'Female': {'U19W'}}.get(category.get('categoryGender'), set())
+        return result
+
+    def parse(self, body, url):
+        try:
+            data = json.loads(body)
+            items, total = data['items'], int(data['totalCount'])
+        except (ValueError, KeyError, TypeError):
+            return [], []
+        entries = []
+        for race in items if isinstance(items, list) else []:
+            if not isinstance(race, dict):
+                continue
+            date, event, rid = str(race.get('date') or '')[:10], race.get('eventId'), race.get('id')
+            if not re.fullmatch(r'\d{4}-\d{2}-\d{2}', date) or not isinstance(event, int) or not isinstance(rid, int):
+                continue
+            if not date.startswith(str(YEAR)):
+                continue
+            event_name = ' '.join(str(race.get('eventName') or '').split())
+            race_name = ' '.join(str(race.get('name') or '').split()).rstrip(' -')
+            entries.append(_entry(eventId=str(rid), knwuEvent=event, name=f'{event_name} — {race_name}' if race_name else event_name,
+                                  eventName=event_name, date=date, discipline=str(race.get('disciplineName') or ''),
+                                  category=str(race.get('classificationName') or ''), sexes=self.sexes(race),
+                                  uci='uci' in normalized(str(race.get('classificationName') or '')),
+                                  road=race.get('disciplineName') == 'Wegwielrennen',
+                                  pending=race.get('status') not in self.APPROVED, cancelled=race.get('status') == 'Canceled',
+                                  sourceUrl=f'https://mijn.knwu.nl/calendar/events/{event}', calendarUrl=url))
+        skip = int(parse_qs(urlsplit(url).query).get('skipCount', ['0'])[0])
+        dates = [str(r.get('date') or '')[:10] for r in items if isinstance(r, dict)]
+        more = []
+        # Newest first: continue while this page still reached into the season.
+        if dates and min(dates) >= f'{YEAR}-01-01' and skip + self.PAGE < total and skip + self.PAGE <= self.MAX_SKIP:
+            more.append(self.page_url(skip + self.PAGE))
+        return entries, more
+
+    def finalize(self, entries):
+        """One entry per event and sex: a multi-day event spans its races' dates."""
+        groups = defaultdict(list)
+        for entry in entries:
+            for sex in entry['sexes'] or {''}:
+                groups[(entry['knwuEvent'], sex)].append(entry)
+        result = []
+        for (event, sex), races in groups.items():
+            approved = [r for r in races if not r['pending'] and not r['cancelled']]
+            chosen = approved or races
+            first = min(chosen, key=lambda r: r['date'])
+            result.append({**first, 'eventId': f'{event}-{sex or "none"}', 'knwuEvent': event,
+                           'name': first['name'] if len(chosen) == 1 else first['eventName'],
+                           'date': min(r['date'] for r in chosen), 'enddate': max(r['date'] for r in chosen),
+                           'sexes': {sex} if sex else set(), 'road': any(r['road'] for r in chosen),
+                           'uci': any(r['uci'] for r in chosen), 'pending': not approved,
+                           'cancelled': bool(not approved and all(r['cancelled'] for r in races))})
+        return result
+
+    def needs_detail(self, entry):
+        return False
+
+
+READERS = (FCI(), RFEC(), CyclingVlaanderen(), KNWU())
 
 
 # -------------------------------------------------------------------- fetching
@@ -279,7 +377,8 @@ def read_calendars(fetcher, readers=READERS, previous=None):
                 continue
             seen.add(url)
             try:
-                response = fetcher.get(url, {})
+                headers = getattr(reader, 'headers', None)
+                response = fetcher.get(url, {}, headers=headers) if headers else fetcher.get(url, {})
                 if response.get('redirectedHost'):
                     raise ValueError('Calendar redirected to a different resource')
                 body = response['body'].decode('utf-8', errors='replace')
@@ -292,6 +391,8 @@ def read_calendars(fetcher, readers=READERS, previous=None):
             pages += 1
             entries.extend(found)
             queue.extend(u for u in more if u not in seen)
+        if hasattr(reader, 'finalize'):
+            entries = reader.finalize(entries)
         unique = {}
         for entry in entries:
             unique.setdefault(entry['eventId'], entry)
@@ -329,12 +430,12 @@ def index_races(races):
         sex = SEX.get(race.get('sex'))
         if race.get('duplicate') or race.get('state') == 'merged' or not sex or not race.get('date'):
             continue
-        index[(race.get('countryCode'), sex, calendar_key(race.get('name', '')))].append(race)
+        index[(race.get('countryCode'), sex, race_key(race.get('countryCode'), race.get('name', '')))].append(race)
     return index
 
 
 def candidates(index, reader, entry, sex):
-    return index.get((reader.country, sex, calendar_key(entry['name'])), [])
+    return index.get((reader.country, sex, race_key(reader.country, entry['name'])), [])
 
 
 def plan(results, races, now, edition):
@@ -354,7 +455,8 @@ def plan(results, races, now, edition):
         reader = result['reader']
         stats = {'pages': result['pages'], 'pageErrors': len(result['errors']), 'entries': len(result['entries']),
                  'juniorRoadEntries': 0, 'matchedExisting2027': 0, 'newEditions': 0, 'leftToUciCalendar': 0,
-                 'ambiguous': 0, 'outsideDateWindow': 0, 'unmatched': 0, 'cancelled': 0, 'missingEndDate': 0}
+                 'ambiguous': 0, 'outsideDateWindow': 0, 'unmatched': 0, 'cancelled': 0, 'missingEndDate': 0,
+                 'notYetApproved': 0}
         additions = []
         for entry in result['entries']:
             if not entry['road'] or not entry['sexes']:
@@ -362,6 +464,9 @@ def plan(results, races, now, edition):
             stats['juniorRoadEntries'] += 1
             if entry.get('cancelled'):
                 stats['cancelled'] += 1
+                continue
+            if entry.get('pending'):
+                stats['notYetApproved'] += 1
                 continue
             for sex in sorted(entry['sexes']):
                 found = candidates(index, reader, entry, sex)
@@ -410,6 +515,9 @@ def plan(results, races, now, edition):
                         stats['unmatched'] += 1
                         out['unmatched'].append({**label, 'reason': 'junior road race not in Young Peloton'})
                     continue
+                # Several classes of one event on the same day are one event.
+                if len({(r['date'], race_key(reader.country, r['name'])) for r in in_window_26}) == 1:
+                    in_window_26 = sorted(in_window_26, key=lambda r: r['id'])[:1]
                 if len(in_window_26) > 1:
                     stats['ambiguous'] += 1
                     out['review'].append({'sourceUrl': entry['sourceUrl'], 'category': 'identity_conflict',
@@ -428,9 +536,9 @@ def plan(results, races, now, edition):
                     validate(fields, {'date': f'{YEAR}-01-01', 'enddate': f'{YEAR}-01-01'})
                 except ValueError:
                     continue
-                tokens = distinctive(calendar_key(entry['name']))
+                tokens = distinctive(race_key(reader.country, entry['name']))
                 twins = [r for r in races_2027 if r.get('countryCode') == reader.country and SEX.get(r.get('sex')) == sex
-                         and r['date'] == entry['date'] and tokens & distinctive(calendar_key(r['name']))]
+                         and r['date'] == entry['date'] and tokens & distinctive(race_key(reader.country, r['name']))]
                 if twins:
                     stats['ambiguous'] += 1
                     out['review'].append({'sourceUrl': entry['sourceUrl'], 'category': 'identity_conflict',
