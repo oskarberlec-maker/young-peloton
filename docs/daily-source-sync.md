@@ -1,3 +1,60 @@
+## National calendars and source cleanup (6 December 2026)
+
+**Why.** Almost every stored link belongs to one 2026 occurrence: result lists,
+start lists and PDFs, timing pages, social media posts, and federation event
+records whose ID is issued per season (FFC `/2026/`, FCI `raceid`, KNWU
+`/calendar/races/<id>`, RFEC `smartweb/inscripciones/prueba/<id>`, British
+Cycling and CTT event IDs, …). The 2027 edition of such a race gets a new record
+that no stored link points to, so these links can never confirm a 2027 date.
+Of 14,387 registered sources, 13,215 were of this kind.
+
+**Source cleanup** (`relevance.py`). Before scheduling, the registry drops links
+classified as `results_page`, `document`, `timing_results`, `social_media`,
+`file_sharing`, `past_season_record` or `past_season_calendar`. Protection
+always wins: a link tied to a 2027 race, carrying 2027 in its address,
+discovered from a 2027 page, used as a calendar seed, or with any recorded
+2027 evidence (observations, 2027 dates, FFC/UCI detail, a PDF mentioning
+2027) stays monitored. Dropped links also leave `state.json`, and parked hosts
+without monitored links stop appearing in review. `status.json` reports
+`droppedSources` and `sourceCleanup` (by reason and host); `report.json` has
+samples. The race pages still show every archived link.
+
+**National calendars** (`national_calendars.py`). Each run reads the whole 2027
+calendar of:
+
+| Federation | Calendar | Junior evidence |
+| --- | --- | --- |
+| FCI (IT) | monthly road search `ricerca-gare/?site=strada_it&anno2=2027`, all pages; event page for stage-race end dates and cancellations | class `(1.14)`/`(2.14)` Juniores, `(1.16)` Donne Juniores, UCI `MJ`/`WJ` |
+| RFEC (ES) | season page `smartweb/seccion/calendario/rfec/2027` | discipline Carretera, categories `Junior` / `Junior fem.` |
+| Cycling Vlaanderen (BE) | `races.json` for 2027 (the data behind the public kalender); requests not yet approved are ignored | categories `1.14*`, `2.14*`, `MJ*` / `1.16`, `1.16J`, `WJ*` |
+
+An entry matches a known race only by country, sex (from the junior category)
+and the official name without edition numbers, years and junior labels
+("59° COPPA BELRICETTO" = "60° COPPA BELRICETTO"; "DIA 1" ≠ "DIA 2"), and only
+within six weeks of the previous edition's anniversary. Then:
+
+- an existing 2027 edition gets the calendar dates as independent evidence;
+  conflicting official dates go to review and existing dates are kept. A
+  differing date of a non-UCI edition is proposed as an update;
+- a known 2026 race gets a `confirmed-2027-*` edition with the federation ID
+  (`IT-FCI-…`, `ES-RFEC-…`, `BE-CYCLING-VLAANDEREN-…`), except for UCI classes
+  (left to the UCI calendar reader), entries without a known end date, and
+  entries that might duplicate another 2027 race on the same day (review);
+- several matching races are an `identity_conflict` review item;
+- junior road races not in Young Peloton are listed in
+  `report.json` → `nationalCalendarUnmatched`, never added automatically.
+
+A reader that adds more than 150 editions at once is stopped by a circuit
+breaker, and a calendar that suddenly returns no events after a full one is
+reported as `unsupported_or_changed`. First live read (6 December 2026):
+FCI 42 junior road entries, RFEC 94, Cycling Vlaanderen 13 → 65 new 2027
+editions, 18 confirmations of existing ones, 2 ambiguous review items.
+
+Not yet covered: KNWU (NL) renders its calendar in the browser from the Foys
+platform API, and rad-net (DE) and British Cycling deny automated access.
+
+---
+
 ## Verified ID reconciliation and auditable failures (9 November 2026)
 
 The original generated legacy source catalogue uses `xl-*` row IDs, not the

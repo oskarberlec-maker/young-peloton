@@ -14,6 +14,7 @@ export type SourceSyncStatus = {
   discovered2027Sources?: number; dateConflicts?: number;
   retries?: number; durationSeconds?: number; startedAt?: string; readerVersion?: number;
   notDueToday?: number; parkedHostSources?: number;
+  droppedSources?: number; nationalCalendarNewEditions?: number; nationalCalendarUnmatchedJunior?: number;
 };
 type Override = { fields: Partial<U19Race>; updatedAt: string; sourceUrl: string; adapter: string };
 const fields = new Set(['date','enddate','name','place','type','state','liveLevel','uciClass','lat','lon','precision']);
