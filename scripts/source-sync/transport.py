@@ -71,7 +71,7 @@ class Fetcher:
         if not addresses or any(not ipaddress.ip_address(a[4][0]).is_global for a in addresses):
             raise ValueError('Non-public address')
 
-    def get(self, url, previous):
+    def get(self, url, previous, headers=None):
         original_host = urlsplit(url).hostname
         original_resource = (urlsplit(url).path.rstrip('/'), urlsplit(url).query)
         for _ in range(5):
@@ -86,17 +86,18 @@ class Fetcher:
                     raise DeferredSource(self.blocked[host])
                 for attempt in range(3):
                     time.sleep(max(0, 1.0 - (time.monotonic() - self.last.get(host, 0))))
-                    headers = {'User-Agent': UA, 'Accept': 'text/html,application/json,application/pdf;q=0.8,*/*;q=0.5'}
+                    request_headers = {'User-Agent': UA, 'Accept': 'text/html,application/json,application/pdf;q=0.8,*/*;q=0.5',
+                                       **(headers or {})}
                     if previous.get('etag'):
-                        headers['If-None-Match'] = previous['etag']
+                        request_headers['If-None-Match'] = previous['etag']
                     if previous.get('lastModified'):
-                        headers['If-Modified-Since'] = previous['lastModified']
+                        request_headers['If-Modified-Since'] = previous['lastModified']
                     retry_delay = 2 ** attempt
                     try:
                         self.safe(url)
                         with self.lock:
                             self.requests += 1
-                        response = self.opener.open(urllib.request.Request(transport_url(url), headers=headers), timeout=25)
+                        response = self.opener.open(urllib.request.Request(transport_url(url), headers=request_headers), timeout=25)
                         try:
                             body = response.read(MAX_BYTES + 1)
                             content_type = response.headers.get_content_type()
