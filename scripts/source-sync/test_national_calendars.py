@@ -1,0 +1,302 @@
+"""National calendar readers and source cleanup (layouts checked 2026-12-06)."""
+import json
+import unittest
+
+import national_calendars as nc
+from confirmations import edition
+from relevance import irrelevant_reason, prune
+
+NOW = '2026-12-06T00:00:00Z'
+FCI_URL = 'https://www.federciclismo.it/ricerca-gare/?site=strada_it&mese=03&anno2=2027'
+
+
+def fci_row(rid, day, month, name, cls, discipline='Strada'):
+    return (f'<a class="wp-race-info fci-race-result" href="/ricerca-gare/dettaglio-gara/?raceid={rid}&amp;site=strada_it&amp;mese=03&amp;anno2=2027">'
+            f'<div class="wp-race-date"><span class="fci-race-day">{day}</span><span class="fci-race-month">{month}</span>'
+            f'<span class="fci-race-year">2027</span></div><div class="fci-race-main"><span class="wp-race-class" '
+            f'style="background-color:#968875">{discipline}</span><div class="wp-race-details">{name}</div>'
+            f'<div class="wp-race-id-class"><span>ID Gara: {rid}</span><span>Classe: {cls}</span></div></div>'
+            f'<div class="wp-race-location"><strong>TOSCANA</strong><span>LOC. CERBAIA</span></div></a>')
+
+
+FCI_PAGE = ('<div class="fci-race-summary" role="status"><strong>26 gare</strong><span>Risultati 1–15 · Pagina 1 di 2</span></div>'
+            + fci_row(183420, '07', 'Marzo', 'G.P. GIULIANO BARONTI', '(1.14) Juniores ')
+            + fci_row(183423, '25', 'Marzo', 'TROFEO MICHELE SCARPONI', '(2.14) Juniores a tappe ')
+            + fci_row(183247, '14', 'Marzo', '14° PICCOLO TROFEO ALFREDO BINDA - VALLI DEL VERBANO', '(1,1 WJ) Donne Juniores ')
+            + fci_row(183290, '06', 'Marzo', 'STRADE BIANCHE', '(1.UWT) un giorno World Tour'))
+FCI_DETAIL = ('<div>Strada</div><h1>TROFEO MICHELE SCARPONI</h1><p>ID Gara: 183423 | Data: 25/03/2027 - 27/03/2027</p>'
+              '<p>Localita:</p><p>CAMERINO</p><p>Approvazione:</p><p>In fase di approvazione</p><h3>ORGANIZZATORE</h3>')
+
+RFEC_URL = 'https://rfec.com/index.php/es/smartweb/seccion/calendario/rfec/2027/0/0/0'
+
+
+def rfec_row(pid, dates, discipline, kind, name, categories, link=False):
+    more = (f'<a data-ajax="false" target="_blank" href="https://rfec.com/index.php/smartweb/inscripciones/prueba/{pid}-X">MÁS</a>'
+            if link else '<img src="estrella-gris.png" onclick="logueate();"/>')
+    cell = f'<td data-toggle="modal" data-target="#prueba{pid}" class="td-calendario">'
+    return (f'<tr style="background-color:">{cell}<div style="display:none;">1801609200</div>'
+            f'<a role="button" href="#collapse{pid}">{dates}</a></td>{cell}{discipline}</td>{cell}{categories[:20]}...</td>'
+            f'{cell}{kind}</td>{cell}{name}</td>{cell}VALENCIA (ALICANTE)</td>{cell}CLUB</td>'
+            f'<td class="td-calendario-sin-cursor">{more}</td><td class="oculto">JUNIOR</td></tr>'
+            f'<div class="modal fade" id="prueba{pid}" tabindex="-1"><p><b>{name}</b></p>'
+            f'<p><span style="color:#e32c22"><b>TIPO: </b></span>{kind}</p>'
+            f'<p><span style="color:#e32c22"><b>CATEGORÍAS: </b></span> {categories} </p></div>')
+
+
+RFEC_PAGE = ('<table>' + rfec_row(35336, '14 MAY<br>16 MAY', 'Carretera', '2.14.1', 'IV VUELTA CICLISTA A LOS VALLES CANTABROS', 'Junior', True)
+             + rfec_row(35833, '10<br>ABR', 'Carretera', '1.14.5', 'XII TROFEO SANTIAGO SANTANA', 'Elite fem., Junior, Junior fem., Sub-23 Fem.')
+             + rfec_row(35888, '03<br>ENE', 'CicloCross', '1.33.5', 'VII URDIAINGO ZIKLO-KROSSA', 'Cadete, Junior, Junior fem.')
+             + rfec_row(36001, '10<br>ABR', 'Carretera', '1.1 MJ', "TROFEU 15 D'ABRIL", 'Junior') + '</table>')
+
+CV_URL = nc.CyclingVlaanderen().seeds()[0]
+CV_BODY = json.dumps({'data': {'races': [
+    {'id': 15344, 'date': '2027-03-29', 'description_2': 'RETIE (A)', 'description': 'Juniores 1.14 NAT', 'category': '1.14',
+     'status': 'active', 'is_request': False},
+    {'id': 15328, 'date': '2027-07-21', 'description_2': 'DEINZE (O)', 'description': '1.16J Meisjes Juniores', 'category': '1.16J',
+     'status': 'active', 'is_request': False},
+    {'id': 15213, 'date': '2027-01-01', 'description_2': 'BAAL (VB)', 'description': 'Veldrijden Juniors UCI', 'category': 'VELDJ',
+     'status': 'active', 'is_request': False},
+    {'id': 11300, 'date': '2027-04-04', 'description_2': 'OUDENAARDE (O)', 'description': 'UCI', 'category': 'MJ1.1',
+     'status': '', 'is_request': True},
+]}})
+
+
+def race(rid, name, date, country='IT', sex='M', **extra):
+    return {'id': rid, 'name': name, 'date': date, 'enddate': extra.pop('enddate', date), 'countryCode': country,
+            'country': country, 'sex': sex, 'type': 'Road race', 'place': 'X', 'confirmation': 'U19 confirmed',
+            'status': '', 'sourceUrl': 'https://example.org/' + rid, 'proofUrl': '', 'resultUrl': '', 'bucket': 'confirmed',
+            'state': 'active', 'duplicate': 0, 'lat': None, 'lon': None, 'precision': '', 'region': '',
+            'roadUnconfirmed': 0, **extra}
+
+
+class Fetcher:
+    def __init__(self, pages):
+        self.pages, self.calls = pages, []
+
+    def get(self, url, previous):
+        self.calls.append(url)
+        if url not in self.pages:
+            raise ValueError('HTTP Error 404: Not Found')
+        return {'body': self.pages[url].encode(), 'contentType': 'text/html', 'redirectedHost': False}
+
+
+class CalendarKey(unittest.TestCase):
+    def test_edition_numbers_years_and_junior_labels_are_ignored(self):
+        self.assertEqual(nc.calendar_key('59° COPPA BELRICETTO'), nc.calendar_key('60° COPPA BELRICETTO'))
+        self.assertEqual(nc.calendar_key('XLIII CHALLENGE X'), nc.calendar_key('XLIV CHALLENGE X'))
+        self.assertEqual(nc.calendar_key('LII GRAN PREMIO MONTEMAYOR - 2027'), nc.calendar_key('LI GRAN PREMIO MONTEMAYOR'))
+        self.assertEqual(nc.calendar_key('46A CURSA DEL LLOBREGAT'), 'cursa del llobregat')
+        self.assertEqual(nc.calendar_key('Kuurne - Brussel - Kuurne Juniors'), nc.calendar_key('KUURNE-BRUSSEL-KUURNE (W)'))
+        self.assertEqual(nc.calendar_key('29°  TROFEO COMUNE DI VERTOVA - 24°  MEM. PIETRO'), 'trofeo comune di vertova mem pietro')
+
+    def test_stage_day_numbers_stay_distinct(self):
+        self.assertNotEqual(nc.calendar_key('CIRCUITO CANTABRO DIA 1'), nc.calendar_key('CIRCUITO CANTABRO DIA 2'))
+
+    def test_a_name_that_is_only_a_number_is_kept(self):
+        self.assertEqual(nc.calendar_key('1000'), '1000')
+
+
+class Readers(unittest.TestCase):
+    def test_fci_rows_classes_and_pagination(self):
+        entries, more = nc.FCI().parse(FCI_PAGE, FCI_URL)
+        by_id = {e['eventId']: e for e in entries}
+        self.assertEqual(set(by_id), {'183420', '183423', '183247', '183290'})
+        self.assertEqual((by_id['183420']['date'], by_id['183420']['enddate']), ('2027-03-07', '2027-03-07'))
+        self.assertEqual(by_id['183420']['sexes'], {'U19M'})
+        self.assertFalse(by_id['183420']['uci'])
+        self.assertIsNone(by_id['183423']['enddate'])  # stage race: the list only has the start
+        self.assertEqual((by_id['183247']['sexes'], by_id['183247']['uci']), ({'U19W'}, True))
+        self.assertEqual(by_id['183290']['sexes'], set())
+        self.assertTrue(by_id['183420']['sourceUrl'].startswith('https://www.federciclismo.it/ricerca-gare/dettaglio-gara/?raceid=183420'))
+        self.assertEqual(more, [FCI_URL + '&pagina=2'])
+        self.assertEqual(nc.FCI().parse(FCI_PAGE, FCI_URL + '&pagina=2')[1], [])
+
+    def test_fci_detail_range_and_cancellation(self):
+        entry = {'eventId': '183423', 'date': '2027-03-25'}
+        self.assertEqual(nc.FCI().parse_detail(FCI_DETAIL, entry),
+                         {'date': '2027-03-25', 'enddate': '2027-03-27', 'cancelled': False})
+        cancelled = FCI_DETAIL.replace('In fase di approvazione', 'Annullata')
+        self.assertTrue(nc.FCI().parse_detail(cancelled, entry)['cancelled'])
+        self.assertIsNone(nc.FCI().parse_detail(FCI_DETAIL, {'eventId': '183423', 'date': '2027-03-26'}))
+        self.assertIsNone(nc.FCI().parse_detail(FCI_DETAIL, {'eventId': '999', 'date': '2027-03-25'}))
+
+    def test_rfec_rows(self):
+        entries, more = nc.RFEC().parse(RFEC_PAGE, RFEC_URL)
+        by_id = {e['eventId']: e for e in entries}
+        self.assertEqual(more, [])
+        valles = by_id['35336']
+        self.assertEqual((valles['date'], valles['enddate'], valles['sexes'], valles['road']),
+                         ('2027-05-14', '2027-05-16', {'U19M'}, True))
+        self.assertTrue(valles['sourceUrl'].startswith('https://rfec.com/index.php/smartweb/inscripciones/prueba/35336-'))
+        santana = by_id['35833']
+        self.assertEqual((santana['sexes'], santana['sourceUrl']), ({'U19M', 'U19W'}, RFEC_URL))
+        self.assertFalse(by_id['35888']['road'])
+        self.assertTrue(by_id['36001']['uci'])
+
+    def test_cycling_vlaanderen_skips_requests_and_other_disciplines(self):
+        entries, _ = nc.CyclingVlaanderen().parse(CV_BODY, CV_URL)
+        by_id = {e['eventId']: e for e in entries}
+        self.assertEqual(set(by_id), {'15344', '15328', '15213'})
+        self.assertEqual(by_id['15344']['sexes'], {'U19M'})
+        self.assertEqual(by_id['15328']['sexes'], {'U19W'})
+        self.assertFalse(by_id['15213']['road'])
+        self.assertEqual(nc.CyclingVlaanderen().parse('not json', CV_URL), ([], []))
+
+
+class Fetching(unittest.TestCase):
+    def test_pages_details_and_failures(self):
+        fetcher = Fetcher({FCI_URL: FCI_PAGE,
+                           'https://www.federciclismo.it/ricerca-gare/dettaglio-gara/?raceid=183423&site=strada_it&mese=03&anno2=2027': FCI_DETAIL})
+        reader = nc.FCI()
+        reader.seeds = lambda: [FCI_URL]
+        results, review = nc.read_calendars(fetcher, [reader])
+        self.assertEqual(results['FCI']['pages'], 1)
+        self.assertEqual(results['FCI']['errors'], [FCI_URL + '&pagina=2'])
+        self.assertEqual(len(review), 1)
+        self.assertIn('calendar page unavailable', review[0]['reason'])
+        entries = results['FCI']['entries']
+        self.assertEqual(nc.fetch_details(fetcher, reader, entries), 1)
+        self.assertEqual(next(e for e in entries if e['eventId'] == '183423')['enddate'], '2027-03-27')
+
+    def test_an_empty_calendar_after_a_full_one_is_reported(self):
+        reader = nc.FCI()
+        reader.seeds = lambda: [FCI_URL]
+        _, review = nc.read_calendars(Fetcher({FCI_URL: '<html></html>'}), [reader], {'FCI': {'entries': 120}})
+        self.assertEqual(review[0]['category'], 'unsupported_or_changed')
+        _, review = nc.read_calendars(Fetcher({FCI_URL: '<html></html>'}), [reader], {'FCI': {'entries': 3}})
+        self.assertEqual(review, [])
+
+
+def run_plan(entries, races, reader=None):
+    reader = reader or nc.FCI()
+    return nc.plan({reader.name: {'reader': reader, 'entries': entries, 'pages': 1, 'errors': []}}, races, NOW, edition)
+
+
+def entry(name, date, enddate=None, sexes=('U19M',), uci=False, eid='1'):
+    return {'eventId': eid, 'name': name, 'date': date, 'enddate': enddate or date, 'road': True, 'sexes': set(sexes),
+            'uci': uci, 'category': '(1.14) Juniores', 'sourceUrl': f'https://www.federciclismo.it/x?raceid={eid}',
+            'calendarUrl': FCI_URL}
+
+
+class Matching(unittest.TestCase):
+    def test_known_2026_race_gets_a_2027_edition(self):
+        out = run_plan([entry('60° COPPA BELRICETTO', '2027-02-28')], [race('IT-1', '59° COPPA BELRICETTO', '2026-03-01')])
+        self.assertEqual(len(out['newEditions']), 1)
+        new = out['newEditions'][0]['newEdition']
+        self.assertTrue(new['id'].startswith('confirmed-2027-'))
+        self.assertEqual((new['date'], new['enddate'], new['name'], new['source2026Id'], new['officialEventId']),
+                         ('2027-02-28', '2027-02-28', '60° COPPA BELRICETTO', 'IT-1', 'IT-FCI-1'))
+        self.assertEqual((new['bucket'], new['state'], new['duplicate']), ('confirmed', 'active', 0))
+        self.assertEqual(out['stats']['FCI']['newEditions'], 1)
+
+    def test_sex_must_match_the_junior_category(self):
+        out = run_plan([entry('COPPA X', '2027-03-01', sexes=('U19W',))], [race('IT-1', 'COPPA X', '2026-03-01')])
+        self.assertEqual(out['newEditions'], [])
+        self.assertEqual(out['unmatched'][0]['reason'], 'junior road race not in Young Peloton')
+
+    def test_far_from_the_anniversary_is_not_the_same_event(self):
+        out = run_plan([entry('STADEN', '2027-08-28')], [race('BE-1', 'STADEN', '2026-02-28')])
+        self.assertEqual(out['newEditions'], [])
+        self.assertEqual(out['stats']['FCI']['outsideDateWindow'], 1)
+
+    def test_two_known_races_are_a_review_item(self):
+        out = run_plan([entry('COPPA X', '2027-03-01')], [race('IT-1', 'COPPA X', '2026-03-01'), race('IT-2', '5° COPPA X', '2026-03-02')])
+        self.assertEqual(out['newEditions'], [])
+        self.assertEqual(out['review'][0]['category'], 'identity_conflict')
+
+    def test_existing_edition_is_verified_and_a_national_date_change_proposed(self):
+        races = [race('IT-1', 'COPPA X', '2026-03-01'), race('confirmed-2027-' + 'a' * 20, 'COPPA X', '2027-03-07', sex='M')]
+        out = run_plan([entry('COPPA X', '2027-03-14')], races)
+        self.assertEqual(out['newEditions'], [])
+        self.assertEqual(out['verified'][0]['raceId'], 'confirmed-2027-' + 'a' * 20)
+        self.assertEqual(out['proposed'][0]['fields'], {'date': '2027-03-14', 'enddate': '2027-03-14'})
+
+    def test_uci_editions_are_only_verified(self):
+        races = [race('uci-2027-1', 'Gran Premio del Perdono', '2027-03-29', sex='U19M')]
+        out = run_plan([entry('GRAN PREMIO DEL PERDONO', '2027-03-30', uci=True)], races)
+        self.assertEqual(out['proposed'], [])
+        self.assertEqual(out['verified'][0]['fields']['date'], '2027-03-30')
+
+    def test_linked_2027_edition_is_found_by_source_id(self):
+        races = [race('IT-1', 'COPPA X', '2026-03-01'), race('confirmed-2027-' + 'b' * 20, 'Coppa X Juniores Renamed', '2027-02-28', source2026Id='IT-1')]
+        out = run_plan([entry('COPPA X', '2027-02-28')], races)
+        self.assertEqual(out['newEditions'], [])
+        self.assertEqual(out['stats']['FCI']['matchedExisting2027'], 1)
+
+    def test_uci_class_and_missing_end_date_add_nothing(self):
+        races = [race('IT-1', 'COPPA X', '2026-03-01'), race('IT-2', 'GIRO Y', '2026-05-01')]
+        stage = entry('GIRO Y', '2027-04-30')
+        stage['enddate'] = None
+        out = run_plan([entry('COPPA X', '2027-02-28', uci=True), stage], races)
+        self.assertEqual(out['newEditions'], [])
+        self.assertEqual((out['stats']['FCI']['leftToUciCalendar'], out['stats']['FCI']['missingEndDate']), (1, 1))
+
+    def test_start_only_disagreement_is_review(self):
+        races = [race('uci-2027-5', 'GIRO Y', '2027-05-01', enddate='2027-05-03', sex='U19M')]
+        stage = entry('GIRO Y', '2027-04-30')
+        stage['enddate'] = None
+        out = run_plan([stage], races)
+        self.assertEqual(out['review'][0]['category'], 'date_conflict')
+
+    def test_possible_duplicate_of_another_2027_race_is_review(self):
+        races = [race('IT-1', 'TROFEO BUFFONI', '2026-09-13'), race('uci-2027-9', 'Trofeo Buffoni Juniores Montignoso', '2027-09-12', sex='U19M')]
+        out = run_plan([entry('58° TROFEO BUFFONI MONTIGNOSO', '2027-09-12')], races)
+        self.assertEqual(out['newEditions'], [])
+
+    def test_circuit_breaker(self):
+        races = [race(f'IT-{i}', f'COPPA {i:04d} ALFA', '2026-03-01') for i in range(160)]
+        entries = [entry(f'COPPA {i:04d} ALFA', '2027-02-28', eid=str(i)) for i in range(160)]
+        out = run_plan(entries, races)
+        self.assertEqual(out['newEditions'], [])
+        self.assertEqual(out['review'][-1]['category'], 'safety_circuit_breaker')
+
+
+class Cleanup(unittest.TestCase):
+    def test_reasons(self):
+        cases = {
+            'https://competitions.ffc.fr/resultats/resultat/2026/C4329088097/poullan/': 'results_page',
+            'https://competitions.ffc.fr/calendrier/competition/2026/4329088097/poullan/': 'past_season_record',
+            'https://www.uci.org/competition-details/2026/ROA/70001': 'past_season_record',
+            'https://mijn.knwu.nl/calendar/races/114444': 'past_season_record',
+            'https://www.federciclismo.it/ricerca-gare/dettaglio-gara/?raceid=181823&site=strada_it': 'past_season_record',
+            'https://www.italiaciclismo.net/gara_juniores_35577_2026_05_10_samatzai.htm': 'past_season_record',
+            'https://rfec.com/index.php/smartweb/inscripciones/prueba/32269-III-VUELTA': 'past_season_record',
+            'https://cycling.vlaanderen/actions/cycling-api-module/api?method=races.json&from_date=2026-08-01&to_date=2026-08-31': 'past_season_record',
+            'https://www.belgiancycling.be/app/uploads/results/2026/2026260-I.pdf': 'document',
+            'https://live.eqtiming.com/api/Event/82803': 'timing_results',
+            'https://www.facebook.com/events/1160448082872420': 'social_media',
+            'https://t.me/s/vitebsk_sport/21824': 'social_media',
+            'https://drive.google.com/file/d/abc/view': 'file_sharing',
+            'https://www.ciclisme.cat/calendari/carretera?field_event_date_value%5Bvalue%5D%5Bdate%5D=01%2F01%2F2026&x=31%2F12%2F2026': 'past_season_calendar',
+            'https://www.cyclingtimetrials.org.uk/svc/event-finder?interval=2026-01-01%2F2027-01-01&_size=100': 'past_season_calendar',
+        }
+        for url, reason in cases.items():
+            self.assertEqual(irrelevant_reason(url), reason, url)
+        for url in ('https://www.granfondoriccione.com/', 'https://www.uci.org/competition-details/2027/ROA/80554',
+                    'https://competitions.ffc.fr/calendrier/competition/2027/4169005001/les-3-cols/',
+                    'https://velo.ffc.fr/courses/la-sportbreizh-u19/', 'https://www.fpciclismo.pt/calendario',
+                    CV_URL, RFEC_URL, FCI_URL):
+            self.assertIsNone(irrelevant_reason(url), url)
+
+    def test_protection_wins(self):
+        registry = {
+            'https://a.example/results/2026': {'races': {'r27'}},
+            'https://b.example/results/2026': {'races': {'r26'}},
+            'https://c.example/doc.pdf': {'races': {'r26'}},
+            'https://d.example/results/x': {'races': set()},
+            'https://e.example/uitslagen/2027-preview': {'races': set()},
+            'https://f.example/results/old': {'races': set()},
+        }
+        previous = {'https://c.example/doc.pdf': {'pdfEvidence': {'has2027': True}},
+                    'https://f.example/results/old': {'had2027Evidence': True}}
+        result = prune(registry, previous, {'r27': '2027-05-01', 'r26': '2026-05-01'},
+                       discovered={'https://d.example/results/x': {}})
+        self.assertEqual(set(registry), {'https://a.example/results/2026', 'https://c.example/doc.pdf',
+                                         'https://d.example/results/x', 'https://e.example/uitslagen/2027-preview',
+                                         'https://f.example/results/old'})
+        self.assertEqual(result['droppedSources'], 1)
+        self.assertEqual(result['byReason'], {'results_page': 1})
+
+
+if __name__ == '__main__':
+    unittest.main()

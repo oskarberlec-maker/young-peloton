@@ -13,7 +13,7 @@ REVIEW_REASONS = {
 }
 # Categories assigned explicitly by callers, never inferred from message text.
 EXPLICIT_CATEGORIES = {'date_conflict', 'identity_conflict', 'eligibility_unverified', 'detail_unavailable',
-                       'host_parked', *REVIEW_REASONS}
+                       'host_parked', 'safety_circuit_breaker', *REVIEW_REASONS}
 
 
 def review_reasons(target_year, supported, parse_errors, redirected, had_2027):

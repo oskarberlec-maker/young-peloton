@@ -22,6 +22,9 @@ from federation_calendar import calendar_seeds, FFCCalendar, calendar_links, has
 from pdf_evidence import pdf_evidence
 from conflicts import reconcile
 from ffc_discovery import calendar_entries as ffc_entries, detail as ffc_detail, non_junior_detail
+from confirmations import edition as new_edition
+from national_calendars import read_calendars, fetch_details, plan as national_plan
+from relevance import prune
 
 from reporting import review_category, coverage, review_reasons, review_issue, legacy_review_reasons, host_summaries
 from scheduling import (had_2027_evidence, is_cold, cold_due, parked_hosts, choose_probes,
@@ -142,6 +145,12 @@ def run(args):
                 registry[url]['races'].update(ids)
         except (ValueError, KeyError, TypeError):
             continue
+    # Result lists, documents, timing/social pages and past-season event records
+    # can never confirm a 2027 date; their next editions come from national calendars.
+    seeds = set(federation_seeds) | {'https://swecyclingonline.se/'}
+    cleanup = prune(registry, previous.get('sources', {}), {rid: race['date'] for rid, race in by_id.items()},
+                    discovery_registry, seeds)
+    print(json.dumps({'sourceCleanup': {k: v for k, v in cleanup.items() if k != 'samples'}}), flush=True)
     priority = [u for u in registry if re.search(r'(?<!\d)2027(?!\d)', u) or any(by_id.get(i, {}).get('date', '').startswith('2027-') for i in registry[u]['races'])]
     # Sources that can affect 2027 data run daily. Sources whose last full read
     # found no 2027 evidence rotate weekly; hosts denying access for several
@@ -183,12 +192,16 @@ def run(args):
     fetcher = Fetcher()
     fetcher.cooldowns = {host: until for host, until in previous.get('hostCooldowns', {}).items()
                          if isinstance(until, (int, float)) and until > time.time()}
-    state = {'schemaVersion': 1, 'sources': dict(previous.get('sources', {})), 'discoveredSources': dict(discovery_registry)}
+    # Dropped sources leave the state too, so it only describes monitored links.
+    state = {'schemaVersion': 1, 'sources': {u: rec for u, rec in previous.get('sources', {}).items() if u in registry},
+             'discoveredSources': dict(discovery_registry)}
     proposed = []
     new_editions = []
     counts = {**link_metrics,'excelSourceRows':28975,'excelUniquePairs':imported_pairs,
               'excelRaceIds':len(imported_excel),'excelUnmappedRaceIds':len(unmapped_excel_ids),
               'catalogueRaces':len(catalog),'catalogueLinks':catalog_count,'totalSources': len(registry), 'attempted': 0, 'successful': 0, 'errors': 0, 'supportedSources': 0, 'changedSources': 0, 'needsReview': 0, 'updatedRaces': 0, 'deferred': 0, 'notModified': 0, 'historicalSources': 0, 'discovered2027Sources': 0}
+    counts['droppedSources'] = cleanup['droppedSources']
+    counts['sourceCleanup'] = {k: cleanup[k] for k in ('byReason', 'topHosts')}
     counts['notDueToday'] = sum(reason == 'notDueToday' for reason in skipped.values())
     counts['parkedHostSources'] = sum(reason == 'parkedHost' for reason in skipped.values())
     counts['scheduledSources'] = len(urls)
@@ -577,6 +590,29 @@ def run(args):
             counts['calendarChecked'] = False
             review.append({'sourceUrl': CALENDAR, 'reason': str(e)[:250]})
 
+    # Whole national calendars: the 2027 records that no stored link points to.
+    national_unmatched = []
+    state['nationalCalendars'] = previous.get('nationalCalendars', {})
+    if not fixtures and not args.limit:
+        try:
+            calendars, calendar_review = read_calendars(fetcher, previous=state['nationalCalendars'])
+            for result in calendars.values():
+                fetch_details(fetcher, result['reader'], [e for e in result['entries'] if e['road'] and e['sexes']])
+            national = national_plan(calendars, list(by_id.values()), now, new_edition)
+        except Exception as e:  # a reader bug must not stop the daily scan
+            review.append({'sourceUrl': 'https://www.youngpeloton.eu/', 'category': 'unsupported_or_changed',
+                           'reason': 'National calendar stage failed: ' + str(e)[:200]})
+        else:
+            review.extend(calendar_review + national['review'])
+            proposed.extend(national['proposed'])
+            calendar_verified.extend(national['verified'])
+            new_editions.extend(national['newEditions'])
+            national_unmatched = national['unmatched']
+            counts['nationalCalendars'] = national['stats']
+            state['nationalCalendars'] = {name: {'lastCheckedAt': now, 'pages': result['pages'],
+                                                 'entries': len(result['entries']), 'pageErrors': len(result['errors'])}
+                                          for name, result in calendars.items()}
+
     verified = [
         {'raceId': observed.get('targetRaceId', rid), 'fields': observed['fields'], 'sourceUrl': url}
         for url, record in state['sources'].items()
@@ -660,8 +696,11 @@ def run(args):
     for url, rec in state['sources'].items():
         if rec.get('lastAttemptAt') == now:
             attempted_by_host[urlsplit(url).hostname].append(rec)
-    state['hostBlocks'] = update_host_blocks(host_blocks, attempted_by_host, dict(fetcher.blocked),
-                                             set(probes), today, now)
+    # A host whose sources were all removed by the cleanup is no longer monitored.
+    monitored_hosts = {urlsplit(u).hostname for u in registry}
+    state['hostBlocks'] = {host: block for host, block in update_host_blocks(
+        host_blocks, attempted_by_host, dict(fetcher.blocked), set(probes), today, now).items()
+        if host in monitored_hosts}
     skipped_by_host = Counter(urlsplit(u).hostname for u, why in skipped.items() if why == 'parkedHost')
     counts['parkedHosts'] = {}
     for host in sorted(parked):
@@ -703,6 +742,9 @@ def run(args):
                                             bool(rec.get('targetYearEvidence') or rec.get('observations'))
                                             for rec in state['sources'].values())
     counts['newlyConfirmedRaceDates'] = added
+    national_ids = {item['newEdition']['id'] for item in new_editions if item['adapter'].startswith('national-calendar-')}
+    counts['nationalCalendarNewEditions'] = len(national_ids & added_ids)
+    counts['nationalCalendarUnmatchedJunior'] = len(national_unmatched)
     counts['new2027RacesDiscovered'] = len({item['newEdition']['id'] for item in new_editions if not item['newEdition'].get('source2026Id')
                                           and item['newEdition']['id'] in added_ids})
     counts.update(host_summaries(review, registry, state['sources'], now))
@@ -727,9 +769,10 @@ def run(args):
     state['hostCooldowns'] = {host: until for host, until in fetcher.cooldowns.items() if until > time.time()}
     finished = dt.datetime.now(dt.timezone.utc).isoformat().replace('+00:00', 'Z')
     # Keep history complete in the data branch (Git also preserves prior snapshots).
-    status = {'schemaVersion': 1, 'lastRunAt': finished, 'startedAt': now, 'readerVersion': READER_VERSION, 'complete': counts['attempted'] + len(skipped) == len(registry), 'mode': 'fixture' if fixtures else 'live', **counts, 'invalidSourceCount': len(invalid), 'review': review, 'movedSourcesList': moved_sources,'supportedAdapters': ['UCI 2027 competition details', 'FFC event records', 'FCI event records', 'Schema.org Event with exact name and season'], 'targetYear': 2027, 'updateScope': 'verified 2027 dates of known or uniquely identified new UCI/FFC U19 road races', 'note': 'All source URLs are accounted for: checked, waiting for their weekly recheck (no 2027 information found), or on a parked host. Transient failures receive bounded retries; repeated access denials defer the remaining host sources without bypassing restrictions, and hosts blocked for several consecutive days are parked and probed weekly. Explicit same-site 2027 links are checked with the same identity and date rules. Conflicting dates are retained for review. 2026 archives are preserved.'}
+    status = {'schemaVersion': 1, 'lastRunAt': finished, 'startedAt': now, 'readerVersion': READER_VERSION, 'complete': counts['attempted'] + len(skipped) == len(registry), 'mode': 'fixture' if fixtures else 'live', **counts, 'invalidSourceCount': len(invalid), 'review': review, 'movedSourcesList': moved_sources,'supportedAdapters': ['UCI 2027 competition details', 'FFC event records', 'FCI event records', 'Schema.org Event with exact name and season', 'National calendars: FCI (IT), RFEC (ES), Cycling Vlaanderen (BE)'], 'targetYear': 2027, 'updateScope': 'verified 2027 dates of known or uniquely identified new UCI/FFC U19 road races, and 2027 editions of known U19 road races listed in national federation calendars', 'note': 'All monitored source URLs are accounted for: checked, waiting for their weekly recheck (no 2027 information found), or on a parked host. Result lists, documents, timing and social media pages and past-season event records are not monitored; 2027 editions are read from national federation calendars instead. Transient failures receive bounded retries; repeated access denials defer the remaining host sources without bypassing restrictions, and hosts blocked for several consecutive days are parked and probed weekly. Explicit same-site 2027 links are checked with the same identity and date rules. Conflicting dates are retained for review. 2026 archives are preserved.'}
     overlay['updatedAt'] = now
-    for name, data in [('state', state), ('overrides', overlay), ('history', history), ('status', {k:v for k,v in status.items() if k != 'review'}), ('report', status)]:
+    report = {**status, 'nationalCalendarUnmatched': national_unmatched[:400], 'sourceCleanupSamples': cleanup['samples']}
+    for name, data in [('state', state), ('overrides', overlay), ('history', history), ('status', {k:v for k,v in status.items() if k != 'review'}), ('report', report)]:
         (out / (name + '.json')).write_text(json.dumps(data, ensure_ascii=False, separators=(',', ':')) + '\n')
     print(json.dumps(status | {'review': len(review)}, ensure_ascii=False), flush=True)
     if os.environ.get('GITHUB_STEP_SUMMARY'):

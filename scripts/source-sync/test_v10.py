@@ -156,6 +156,7 @@ class Pipeline(unittest.TestCase):
             stack.enter_context(patch.object(run, 'excel_result_sources', return_value={}))
             stack.enter_context(patch.object(run, 'Fetcher', return_value=fetcher))
             stack.enter_context(patch.object(run, 'calendar_entries', return_value=[]))
+            stack.enter_context(patch.object(run, 'read_calendars', return_value=({}, [])))
             stack.enter_context(contextlib.redirect_stdout(io.StringIO()))
             run.run(args)
         return {name: json.loads((path / 'out' / (name + '.json')).read_text())
