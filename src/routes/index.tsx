@@ -301,7 +301,7 @@ type Filters = {
 };
 
 const DEFAULT_FILTERS: Filters = {
-  year: 2026, view: 'calendar', query: '',
+  year: 2027, view: 'calendar', query: '',
   countries: [], months: [], categories: [], statuses: DEFAULT_STATUSES, states: DEFAULT_STATES,
   types: [], levels: [], entry: [],
   from: '', to: '', upcoming: false, savedOnly: false, archived: false,
@@ -331,7 +331,8 @@ function filtersFromUrl(search: string): Filters {
   };
   const f: Filters = { ...DEFAULT_FILTERS };
   for (const [key, field, allowed, fallback] of LIST_PARAMS) (f[field] as string[]) = list(key, allowed, fallback);
-  f.year = p.get('year') === '2027' ? 2027 : 2026;
+  // The 2026 season has ended: the upcoming season is the default, the archive is opt-in.
+  f.year = p.get('year') === '2026' ? 2026 : 2027;
   f.view = p.get('view') === 'map' ? 'map' : p.get('view') === 'month' ? 'month' : 'calendar';
   f.query = p.get('q') || '';
   f.from = p.get('from') || '';
@@ -348,7 +349,7 @@ function filtersFromUrl(search: string): Filters {
 function writeFiltersToUrl(f: Filters): string {
   const url = new URL(window.location.href);
   for (const key of MANAGED_KEYS) url.searchParams.delete(key);
-  if (f.year === 2027) url.searchParams.set('year', '2027');
+  if (f.year === 2026) url.searchParams.set('year', '2026');
   for (const [key, field, , fallback] of LIST_PARAMS) {
     const items = f[field] as string[];
     if (items.join(',') === fallback.join(',')) continue;
@@ -501,7 +502,7 @@ function Index() {
         <div className="yp-season-graphic relative hidden min-h-[345px] overflow-hidden border border-white/15 lg:block" aria-hidden="true">
           <div className="absolute left-7 top-7 text-[10px] font-bold uppercase tracking-[0.3em] text-cyan-300">YP / Race calendar</div>
           <div className="yp-speed-stripes absolute right-[-8%] top-[20%] h-[160px] w-[120%] rotate-[-18deg]" />
-          <div className="absolute bottom-14 left-7 text-[120px] font-black leading-none tracking-[-0.12em] text-white/90">26<span className="ml-3 align-top text-lg font-medium tracking-normal text-cyan-300">/ 27</span></div>
+          <div className="absolute bottom-14 left-7 text-[120px] font-black leading-none tracking-[-0.12em] text-white/90">27<span className="ml-3 align-top text-lg font-medium tracking-normal text-cyan-300">/ U19</span></div>
           <div className="absolute bottom-7 left-7 right-7 flex items-center justify-between border-t border-white/30 pt-3 text-[10px] font-bold uppercase tracking-[0.2em] text-white/65"><span>Road · TT · Stage</span><span>EST. 2026</span></div>
         </div>
       </div>
@@ -540,7 +541,7 @@ function Index() {
         <div className="mb-5 flex flex-wrap items-center gap-3">
           <label className="text-sm font-medium" htmlFor="season">{t.season}</label>
           <select id="season" className="rounded-md border bg-background px-3 py-2" value={f.year} onChange={e => update({ year: Number(e.target.value), from: '', to: '' })}>
-            <option value={2026}>{t.archive2026}</option><option value={2027}>{t.upcoming2027}</option>
+            <option value={2027}>{t.upcoming2027}</option><option value={2026}>{t.archive2026}</option>
           </select>
           {f.year === 2027 && <span role="status" className="text-sm text-amber-800">{t.known2027}</span>}
         </div>
