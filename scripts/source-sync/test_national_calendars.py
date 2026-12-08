@@ -192,7 +192,7 @@ class Matching(unittest.TestCase):
     def test_sex_must_match_the_junior_category(self):
         out = run_plan([entry('COPPA X', '2027-03-01', sexes=('U19W',))], [race('IT-1', 'COPPA X', '2026-03-01')])
         self.assertEqual(out['newEditions'], [])
-        self.assertEqual(out['unmatched'][0]['reason'], 'junior road race not in Young Peloton')
+        self.assertTrue(out['unmatched'][0]['reason'].startswith('junior road race not in Young Peloton'))
 
     def test_far_from_the_anniversary_is_not_the_same_event(self):
         out = run_plan([entry('STADEN', '2027-08-28')], [race('BE-1', 'STADEN', '2026-02-28')])
@@ -409,3 +409,96 @@ class FCIDetailReader(unittest.TestCase):
         self.assertNotIn('date', fields)
         fields = self.read({'id': 'IT-183423', 'date': '2027-03-25', 'enddate': '2027-03-25'}, single)['fields']
         self.assertEqual((fields['date'], fields['enddate']), ('2027-03-25', '2027-03-25'))
+
+
+def rfec_entry(name, date, category='1.14.5 · Junior', sexes=('U19M',), eid='1', enddate=None, place='ESTEPA', uci=False):
+    return {'eventId': eid, 'name': name, 'date': date, 'enddate': enddate or date, 'road': True, 'sexes': set(sexes),
+            'uci': uci, 'category': category, 'place': place, 'region': 'SEVILLA',
+            'sourceUrl': RFEC_URL, 'calendarUrl': RFEC_URL}
+
+
+class NewRaces(unittest.TestCase):
+    """Junior road races Young Peloton does not know become new 2027 races."""
+
+    def test_unknown_junior_race_is_added_with_place_and_type(self):
+        out = run_plan([rfec_entry('X MEMORIAL GUMER', '2027-03-13', place='MADRID', eid='35500')], [], nc.RFEC())
+        self.assertEqual(len(out['newEditions']), 1)
+        new = out['newEditions'][0]['newEdition']
+        self.assertRegex(new['id'], r'^confirmed-2027-[a-f0-9]{20}$')
+        self.assertEqual((new['name'], new['date'], new['enddate'], new['place'], new['region'], new['countryCode'], new['sex']),
+                         ('X MEMORIAL GUMER', '2027-03-13', '2027-03-13', 'MADRID', 'SEVILLA', 'ES', 'U19M'))
+        self.assertEqual((new['type'], new['source2026Id'], new['officialEventId'], new['bucket'], new['state']),
+                         ('Road race', '', 'ES-RFEC-35500', 'confirmed', 'active'))
+        self.assertEqual(out['stats']['RFEC']['newRaces'], 1)
+        self.assertEqual(out['stats']['RFEC']['newEditions'], 0)
+        self.assertEqual(out['unmatched'], [])
+
+    def test_numbered_days_become_one_stage_race(self):
+        days = [rfec_entry('VUELTA CICLISTA A SEVILLA - CHALLENGE GP LHOIST ESTEPA DIA 1', '2027-03-13', eid='1'),
+                rfec_entry('VUELTA CICLISTA A SEVILLA - CHALLENGE GP LHOIST ESTEPA DIA 2', '2027-03-14', eid='2')]
+        out = run_plan(days, [], nc.RFEC())
+        self.assertEqual(len(out['newEditions']), 1)
+        new = out['newEditions'][0]['newEdition']
+        self.assertEqual((new['name'], new['date'], new['enddate'], new['type']),
+                         ('VUELTA CICLISTA A SEVILLA - CHALLENGE GP LHOIST ESTEPA', '2027-03-13', '2027-03-14', 'Stage race'))
+        # The next scan finds the race it added and adds nothing.
+        again = run_plan(days, [new], nc.RFEC())
+        self.assertEqual(again['newEditions'], [])
+        self.assertEqual(again['review'], [])
+
+    def test_a_race_added_once_is_matched_on_the_next_scan(self):
+        item = rfec_entry('X MEMORIAL GUMER', '2027-03-13')
+        new = run_plan([item], [], nc.RFEC())['newEditions'][0]['newEdition']
+        again = run_plan([item], [new], nc.RFEC())
+        self.assertEqual(again['newEditions'], [])
+        self.assertEqual(again['stats']['RFEC']['matchedExisting2027'], 1)
+
+    def test_younger_master_and_school_events_are_not_added(self):
+        cases = [rfec_entry('CAMPEONATO DE ESPAÑA ESCOLAR', '2027-07-04', category='CEDE · Alevin, Cadete, Junior'),
+                 rfec_entry('XXXVII TROFEO SOCIAL INTERCLUB (1º DIA)', '2027-01-16', category='1.25.5 · Elite, Junior, Master 30'),
+                 rfec_entry('TROFEO CADETES Y JUNIOR', '2027-05-01')]
+        for case in cases:
+            out = run_plan([case], [], nc.RFEC())
+            self.assertEqual(out['newEditions'], [], case['name'])
+            self.assertEqual(len(out['unmatched']), 1)
+
+    def test_belgian_plain_womens_class_needs_junior_in_the_name(self):
+        reader = nc.CyclingVlaanderen()
+        def cv(name, code):
+            return {**rfec_entry(name, '2027-05-30', category=code, sexes=('U19W',), place=''), 'sourceUrl': CV_URL, 'calendarUrl': CV_URL}
+        self.assertEqual(run_plan([cv('HEIDE-LINTER (VB)', '1.16')], [], reader)['newEditions'], [])
+        self.assertEqual(len(run_plan([cv('BK WEG VROUWEN JUNIOREN - HULDENBERG (VB)', '1.16J')], [], reader)['newEditions']), 1)
+        self.assertEqual(run_plan([cv('BK TIJDRIJDEN MEISJES U17 - TONGEREN (LB)', '1.16J')], [], reader)['newEditions'], [])
+        tt = run_plan([cv('BK TIJDRIJDEN VROUWEN JUNIOREN - TONGEREN (LB)', '1.16')], [], reader)['newEditions'][0]['newEdition']
+        self.assertEqual(tt['type'], 'Time trial')
+
+    def test_possible_duplicates_and_uci_men_races_are_not_added(self):
+        known = race('uci-2027-1', 'Vuelta a Sevilla Junior', '2027-03-13', country='ES', sex='U19M', place='ESTEPA')
+        out = run_plan([rfec_entry('CHALLENGE GP LHOIST', '2027-03-13')], [known], nc.RFEC())
+        self.assertEqual(out['newEditions'], [])
+        self.assertEqual(out['review'][0]['category'], 'identity_conflict')
+        out = run_plan([rfec_entry('VUELTA A CANTABRIA UCI', '2027-09-03', category='2.1.MJ · Junior', uci=True)], [], nc.RFEC())
+        self.assertEqual((out['newEditions'], out['stats']['RFEC']['leftToUciCalendar']), ([], 1))
+        women = run_plan([rfec_entry('CLASICA JAEN WOMAN', '2027-02-14', category='1.1 WJ · Junior fem.', sexes=('U19W',), uci=True)], [], nc.RFEC())
+        self.assertEqual(len(women['newEditions']), 1)
+
+    def test_same_name_on_consecutive_days_is_one_race(self):
+        out = run_plan([rfec_entry('CHALLENGE VUELTA AL PROVENIR DE EXTREMADURA JUNIOR', '2027-02-13', eid='1'),
+                        rfec_entry('CHALLENGE VUELTA AL PROVENIR DE EXTREMADURA JUNIOR', '2027-02-14', eid='2')], [], nc.RFEC())
+        new = out['newEditions'][0]['newEdition']
+        self.assertEqual((len(out['newEditions']), new['date'], new['enddate'], new['type']), (1, '2027-02-13', '2027-02-14', 'Stage race'))
+
+    def test_same_name_on_unrelated_dates_is_left_for_a_person(self):
+        out = run_plan([rfec_entry('COPA DE ESPAÑA JUNIOR', '2027-04-04', eid='1'),
+                        rfec_entry('COPA DE ESPAÑA JUNIOR', '2027-06-04', eid='2')], [], nc.RFEC())
+        self.assertEqual(out['newEditions'], [])
+        self.assertEqual(len(out['unmatched']), 2)
+
+    def test_readers_capture_the_venue(self):
+        entries, _ = nc.FCI().parse(FCI_PAGE, FCI_URL)
+        first = next(e for e in entries if e['eventId'] == '183420')
+        self.assertEqual((first['place'], first['region']), ('LOC. CERBAIA', 'TOSCANA'))
+        rfec = {e['eventId']: e for e in nc.RFEC().parse(RFEC_PAGE, RFEC_URL)[0]}
+        self.assertEqual((rfec['35336']['place'], rfec['35336']['region']), ('VALENCIA', 'ALICANTE'))
+        cv = {e['eventId']: e for e in nc.CyclingVlaanderen().parse(CV_BODY, CV_URL)[0]}
+        self.assertEqual((cv['15344']['place'], cv['15344']['region']), ('RETIE', 'Antwerpen'))
