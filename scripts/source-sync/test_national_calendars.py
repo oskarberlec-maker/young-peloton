@@ -378,3 +378,34 @@ class Cleanup(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class FCIDetailReader(unittest.TestCase):
+    """The event-page reader must recognize editions the national calendar added."""
+    URL = 'https://www.federciclismo.it/ricerca-gare/dettaglio-gara/?raceid=183423&site=strada_it&mese=03&anno2=2027'
+
+    def read(self, race, body=FCI_DETAIL):
+        from core import Page, read_fci
+        return read_fci(Page(body), race, self.URL)
+
+    def test_calendar_edition_is_read_by_official_event_id(self):
+        race = {'id': 'confirmed-2027-abc', 'officialEventId': 'IT-FCI-183423', 'date': '2027-03-25', 'enddate': '2027-03-27'}
+        fields = self.read(race)['fields']
+        self.assertEqual((fields['date'], fields['enddate'], fields['place']), ('2027-03-25', '2027-03-27', 'CAMERINO'))
+        self.assertNotIn('state', fields)
+        cancelled = self.read(race, FCI_DETAIL.replace('In fase di approvazione', 'Annullata'))
+        self.assertEqual(cancelled['fields']['state'], 'cancelled')
+
+    def test_other_identities_and_reversed_ranges_are_ignored(self):
+        for official in ('IT-FCI-183424', 'ES-RFEC-183423', None):
+            self.assertIsNone(self.read({'id': 'confirmed-2027-abc', 'officialEventId': official, 'date': '2027-03-25', 'enddate': '2027-03-27'}))
+        reversed_range = FCI_DETAIL.replace('25/03/2027 - 27/03/2027', '27/03/2027 - 25/03/2027')
+        fields = self.read({'id': 'IT-183423', 'date': '2027-03-25', 'enddate': '2027-03-27'}, reversed_range)['fields']
+        self.assertNotIn('date', fields)
+
+    def test_single_date_never_collapses_a_multi_day_race(self):
+        single = FCI_DETAIL.replace('25/03/2027 - 27/03/2027', '25/03/2027')
+        fields = self.read({'id': 'IT-183423', 'date': '2027-03-25', 'enddate': '2027-03-27'}, single)['fields']
+        self.assertNotIn('date', fields)
+        fields = self.read({'id': 'IT-183423', 'date': '2027-03-25', 'enddate': '2027-03-25'}, single)['fields']
+        self.assertEqual((fields['date'], fields['enddate']), ('2027-03-25', '2027-03-25'))

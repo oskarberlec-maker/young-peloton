@@ -287,17 +287,23 @@ def read_ffc(page, race, url):
 
 def read_fci(page, race, url):
     rid = parse_qs(urlsplit(url).query).get('raceid', [''])[0]
-    if race['id'] != 'IT-' + rid or not rid:
+    # Archive races carry the FCI id in their own id; 2027 editions added from
+    # the national calendar carry it as their official event id.
+    if not rid or (race['id'] != 'IT-' + rid and race.get('officialEventId') != 'IT-FCI-' + rid):
         return None
     text = '\n'.join(page.lines)
-    m = re.search(r'ID Gara:\s*' + re.escape(rid) + r'\s*\|\s*Data:\s*(\d{2}/\d{2}/\d{4})(?!\s*[-–])', text)
+    m = re.search(r'ID Gara:\s*' + re.escape(rid) + r'\s*\|\s*Data:\s*(\d{2}/\d{2}/\d{4})(?:\s*[-–]\s*(\d{2}/\d{2}/\d{4}))?', text)
     if not m:
         return None
-    day = dt.datetime.strptime(m[1], '%d/%m/%Y').date().isoformat()
+    day = lambda s: dt.datetime.strptime(s, '%d/%m/%Y').date().isoformat()
     fields = {}
-    # Multi-stage entries need a dedicated stage reader; don't collapse their range.
-    if race.get('date') == race.get('enddate'):
-        fields.update(date=day, enddate=day)
+    if m[2]:
+        # An explicit published range is authoritative for multi-day events.
+        if day(m[1]) <= day(m[2]):
+            fields.update(date=day(m[1]), enddate=day(m[2]))
+    elif race.get('date') == race.get('enddate'):
+        # A single date must never collapse a known multi-day range.
+        fields.update(date=day(m[1]), enddate=day(m[1]))
     place = page.after('Localita:')
     if place:
         fields['place'] = place

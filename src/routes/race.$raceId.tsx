@@ -180,7 +180,7 @@ function RacePage() {
   const { returnTo } = Route.useSearch();
   const { lang, locale } = useLang();
   const t = COPY[lang];
-  const calendarUrl = returnTo || ((raceId.startsWith('uci-2027-') || raceId.startsWith('confirmed-2027-')) ? '/?year=2027' : '/');
+  const calendarUrl = returnTo || ((raceId.startsWith('uci-2027-') || raceId.startsWith('confirmed-2027-')) ? '/' : '/?year=2026');
   const [race, setRace] = useState<U19Race | null>(data.race);
   const [loading, setLoading] = useState(data.failed);
   const [error, setError] = useState('');
