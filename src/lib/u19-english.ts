@@ -229,11 +229,17 @@ const NOTES: Record<string, string> = {
 const JUNIOR_CLASSIFICATIONS = /^Objavljene dejanske razvrstitve; izrecnih individualnih Junior 17\/18: (\d+)$/;
 const UCI_PLACINGS = /^Objavljenih (\d+) uvrstitev UCI; popolnost protokola ni dokazana$/;
 
+// Bundled races use M/Ž; the UCI calendar and the source readers write U19M/U19W.
+const CATEGORY_LABELS: Record<string,string> = {
+  'M': 'Men', 'U19M': 'Men', 'Ž': 'Women', 'U19W': 'Women', 'M/Ž': 'Men & women', 'Ni potrjeno': 'Not confirmed',
+};
 export function englishCategory(value: string): string {
-  const labels: Record<string,string> = {
-    'M': 'Men', 'Ž': 'Women', 'M/Ž': 'Men & women', 'Ni potrjeno': 'Not confirmed',
-  };
-  return labels[value] ?? value;
+  return CATEGORY_LABELS[value] ?? value;
+}
+/** Whether a race's category field admits the given group, whichever spelling it uses. */
+export function categoryIncludes(value: string, group: 'men' | 'women'): boolean {
+  if (group === 'men') return value === 'U19M' || (value !== 'U19W' && value.includes('M'));
+  return value === 'U19W' || value.includes('Ž') || /women|female/i.test(value);
 }
 export function englishRaceType(value: string): string {
   return TYPES[value] ?? value;

@@ -1,5 +1,5 @@
 import type { U19Race } from './u19-data';
-import { englishRaceType } from './u19-english';
+import { categoryIncludes, englishRaceType } from './u19-english';
 
 export type RaceFilters = {
   year: number; q: string; country: string; month: number; category: string;
@@ -45,8 +45,7 @@ export function filterRaces(races: U19Race[], f: RaceFilters, nowISO: string): U
     if(f.state==='active' && r.state!=='active')return false;
     if(f.state==='cancelled' && r.state!=='cancelled')return false;
     if(f.country!=='all'&&r.countryCode!==f.country)return false;
-    if(f.category==='men'&&!r.sex.includes('M'))return false;
-    if(f.category==='women'&&!r.sex.includes('Ž')&&!/women|female/i.test(r.sex))return false;
+    if((f.category==='men'||f.category==='women')&&!categoryIncludes(r.sex,f.category))return false;
     if(f.verification!=='all'&&r.bucket!==f.verification)return false;
     if(f.type!=='all'&&!englishRaceType(r.type).toLocaleLowerCase().includes(f.type))return false;
     if(f.futureOnly && !overlap(r,nowISO,''))return false;
