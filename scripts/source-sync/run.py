@@ -23,7 +23,7 @@ from pdf_evidence import pdf_evidence
 from conflicts import reconcile
 from ffc_discovery import event_id as ffc_event_id, calendar_entries as ffc_entries, detail as ffc_detail, non_junior_detail
 from confirmations import edition as new_edition
-from national_calendars import read_calendars, fetch_details, plan as national_plan
+from national_calendars import read_calendars, fetch_details, plan as national_plan, covered as national_reader_for, READERS as NATIONAL_READERS
 from relevance import prune, protected
 
 from reporting import (review_category, coverage, review_reasons, review_issue, legacy_review_reasons, host_summaries,
@@ -775,6 +775,17 @@ def run(args):
         item['category'] = review_category(item)
     # Sources failing on several consecutive checks are retried weekly and listed
     # once in persistentFailures instead of every day in the review list.
+    # A stored link to a whole calendar that a national reader reads is not a reader gap.
+    covered_review = []
+    for item in review:
+        reader_name = item['category'] == 'needs_reader_2027' and national_reader_for(item.get('sourceUrl', ''))
+        if reader_name:
+            covered_review.append(item)
+            rec = state['sources'].get(item['sourceUrl'])
+            if rec and rec.get('lastCheckedAt') == now:
+                rec.update(needsReview=False, reviewReasons=[], nationalCalendar=reader_name)
+    review = [item for item in review if item not in covered_review]
+    counts['coveredByNationalCalendar'] = len(covered_review)
     persistent, kept = [], []
     for item in review:
         url = item.get('sourceUrl', '')
@@ -852,7 +863,7 @@ def run(args):
     state['hostCooldowns'] = {host: until for host, until in fetcher.cooldowns.items() if until > time.time()}
     finished = dt.datetime.now(dt.timezone.utc).isoformat().replace('+00:00', 'Z')
     # Keep history complete in the data branch (Git also preserves prior snapshots).
-    status = {'schemaVersion': 1, 'lastRunAt': finished, 'startedAt': now, 'readerVersion': READER_VERSION, 'complete': counts['attempted'] + len(skipped) == len(registry), 'mode': 'fixture' if fixtures else 'live', **counts, 'invalidSourceCount': len(invalid), 'review': review, 'movedSourcesList': moved_sources,'supportedAdapters': ['UCI 2027 competition details', 'FFC event records', 'FCI event records', 'Schema.org Event with exact name and season', 'National calendars: FCI (IT), RFEC (ES), Cycling Vlaanderen (BE), KNWU (NL)'], 'targetYear': 2027, 'updateScope': 'verified 2027 dates of known or uniquely identified new UCI/FFC U19 road races, 2027 editions of known U19 road races listed in national federation calendars, and new U19 road races those calendars list with a junior class', 'note': 'All monitored source URLs are accounted for: checked, waiting for their weekly recheck (no 2027 information found), or on a parked host. Result lists, documents, timing and social media pages and past-season event records are not monitored; 2027 editions are read from national federation calendars instead. Transient failures receive bounded retries; repeated access denials defer the remaining host sources without bypassing restrictions, and hosts blocked for several consecutive days are parked and probed weekly. Explicit same-site 2027 links are checked with the same identity and date rules. Conflicting dates are retained for review. 2026 archives are preserved.'}
+    status = {'schemaVersion': 1, 'lastRunAt': finished, 'startedAt': now, 'readerVersion': READER_VERSION, 'complete': counts['attempted'] + len(skipped) == len(registry), 'mode': 'fixture' if fixtures else 'live', **counts, 'invalidSourceCount': len(invalid), 'review': review, 'movedSourcesList': moved_sources,'supportedAdapters': ['UCI 2027 competition details', 'FFC event records', 'FCI event records', 'Schema.org Event with exact name and season', 'National calendars: ' + ', '.join(reader.name for reader in NATIONAL_READERS)], 'targetYear': 2027, 'updateScope': 'verified 2027 dates of known or uniquely identified new UCI/FFC U19 road races, 2027 editions of known U19 road races listed in national federation calendars, and new U19 road races those calendars list with a junior class', 'note': 'All monitored source URLs are accounted for: checked, waiting for their weekly recheck (no 2027 information found), or on a parked host. Result lists, documents, timing and social media pages and past-season event records are not monitored; 2027 editions are read from national federation calendars instead. Transient failures receive bounded retries; repeated access denials defer the remaining host sources without bypassing restrictions, and hosts blocked for several consecutive days are parked and probed weekly. Explicit same-site 2027 links are checked with the same identity and date rules. Conflicting dates are retained for review. 2026 archives are preserved.'}
     overlay['updatedAt'] = now
     report = {**status, 'nationalCalendarUnmatched': national_unmatched[:400], 'sourceCleanupSamples': cleanup['samples']}
     for name, data in [('state', state), ('overrides', overlay), ('history', history), ('status', {k:v for k,v in status.items() if k != 'review'}), ('report', report)]:
