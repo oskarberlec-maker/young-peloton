@@ -1,5 +1,5 @@
 import { beforeEach, describe,expect,it } from 'vitest';
-import { extractNew2027Confirmations,pendingForSubscription,validSaved2026,validateSubscription } from './push-server';
+import { extractNew2027Confirmations,extractSavedRaceChanges,pendingForSubscription,pushMessage,validSaved2026,validSavedRaces,validateSubscription } from './push-server';
 import type { StoredSubscription } from './push-server';
 
 const testSubscription={
@@ -51,5 +51,48 @@ describe('2026 to 2027 push notification safety',()=>{
     expect(await pendingForSubscription({...entry,sent:['uci-2027-999']},events)).toEqual([]);
     expect(await pendingForSubscription({...entry,createdAt:'2026-11-08T08:00:00Z'},events)).toEqual([]);
     expect(await pendingForSubscription({...entry,saved2026Hashes:[await fingerprint('OTHER')]},events)).toEqual([]);
+  });
+});
+
+describe('saved 2027 race change alerts',()=>{
+  const history={changes:[
+    {raceId:'uci-2027-79986',at:'2026-12-02T05:00:00Z',before:{date:'2027-10-17',enddate:'2027-10-17'},after:{date:'2027-10-18',enddate:'2027-10-18'}},
+    {raceId:'uci-2027-80539',at:'2026-12-02T05:00:00Z',before:{state:'active'},after:{state:'cancelled'}},
+    {raceId:'uci-2027-80121',at:'2026-12-02T05:00:00Z',before:{place:'X'},after:{place:'Y'}},
+    {raceId:'uci-2027-80206',at:'2026-12-02T05:00:00Z',before:{date:'2027-03-07'},after:{date:'2027-03-08'}},
+    {raceId:'uci-2027-404',at:'2026-12-02T05:00:00Z',before:{date:'2027-03-07'},after:{date:'2027-03-08'}},
+  ]};
+  const published={races:{
+    'uci-2027-79986':{fields:{date:'2027-10-18',enddate:'2027-10-18'}},
+    'uci-2027-80539':{fields:{state:'cancelled'}},
+    'uci-2027-80121':{fields:{place:'Y'}},
+    'uci-2027-404':{fields:{date:'2027-03-08'}},
+  }};
+  it('announces published date changes and cancellations of known upcoming 2027 races only',()=>{
+    const changes=extractSavedRaceChanges(history,published,'2026-12-02');
+    expect(changes.map(c=>[c.raceId,c.date,c.cancelled])).toEqual([
+      ['uci-2027-79986','2027-10-18',false],
+      ['uci-2027-80539','2027-02-28',true],
+    ]);
+    expect(changes[0]!.name).toBe('Chrono des Nations');
+    expect(extractSavedRaceChanges(history,published,'2027-11-01')).toEqual([]);
+  });
+  it('notifies only devices that saved the changed race',async()=>{
+    const changes=extractSavedRaceChanges(history,published,'2026-12-02');
+    const entry:StoredSubscription={
+      subscription:testSubscription,saved2026Hashes:[],savedRaceHashes:[await fingerprint('uci-2027-79986')],sent:[],
+      createdAt:'2026-12-01T08:00:00Z',updatedAt:'2026-12-01T08:00:00Z',
+    };
+    const pending=await pendingForSubscription(entry,changes);
+    expect(pending.map(c=>c.raceId)).toEqual(['uci-2027-79986']);
+    expect(await pendingForSubscription({...entry,sent:[pending[0]!.id]},changes)).toEqual([]);
+    const legacy:StoredSubscription={subscription:testSubscription,saved2026Hashes:[],sent:[],createdAt:entry.createdAt,updatedAt:entry.updatedAt};
+    expect(await pendingForSubscription(legacy,changes)).toEqual([]);
+    expect(pushMessage(pending[0]!)).toMatchObject({type:'race-change',title:'Young Peloton: saved race date changed'});
+  });
+  it('accepts saved 2027 IDs in the full saved list but still rejects markup',()=>{
+    expect(validSavedRaces(undefined)).toEqual([]);
+    expect(validSavedRaces(['uci-2027-1','BG-1','BG-1'])).toEqual(['uci-2027-1','BG-1']);
+    expect(validSavedRaces(['<x>'])).toBeNull();
   });
 });

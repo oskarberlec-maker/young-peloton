@@ -55,6 +55,22 @@ class FFCCalendar(HTMLParser):
                     break
 
 
+def ffc_calendar_empty(page, url):
+    """The FFC search window explicitly lists no event (checked 2026-11-27).
+
+    Both the zero counter and the empty-state message are required, so a
+    layout change falls back to review instead of silently reading as empty.
+    """
+    parts = urlsplit(url)
+    if parts.hostname != 'competitions.ffc.fr' or parts.path.rstrip('/') != '/calendrier':
+        return False
+    if getattr(page, 'ffc_calendar', None):
+        return False
+    lines = [normalized(line) for line in page.lines]
+    return (any(re.fullmatch(r'0 competitions? du .+ au .+', line) for line in lines)
+            and 'aucune competition a la date selectionnee' in lines)
+
+
 def calendar_links(page, source_url, known_names):
     """Follow explicit 2027 road entries; the detail must independently confirm."""
     if urlsplit(source_url).hostname != 'competitions.ffc.fr':
@@ -116,7 +132,9 @@ def has_2027_dates(page):
 def has_year_dates(page, year):
     """Detect date-shaped evidence, never a bare footer/copyright year."""
     import json
-    text = '\n'.join(page.lines) + '\n' + json.dumps(page.ld) + '\n' + json.dumps(page.props)
+    sidebar = getattr(page, 'sidebar_lines', set())
+    lines = [line for i, line in enumerate(page.lines) if i not in sidebar]
+    text = '\n'.join(lines) + '\n' + json.dumps(page.ld) + '\n' + json.dumps(page.props)
     year = re.escape(str(year))
     return bool(re.search(r'\b' + year + r'-\d{2}-\d{2}\b|\b\d{1,2}[/.]\d{1,2}[/.]' + year +
                           r'\b|\b\d{1,2}\s+[A-Za-zÀ-ÿ]+\s+' + year + r'\b', text))

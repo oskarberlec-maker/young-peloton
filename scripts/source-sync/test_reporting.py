@@ -78,7 +78,7 @@ class Reporting(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             def scan():
                 calls.clear()
-                with patch.object(run,'load_races',return_value=[archive]),patch.object(run,'calendar_seeds',return_value=[]), \
+                with patch.object(run,'load_races',return_value=[archive]),patch.object(run,'calendar_seeds',return_value=[]),patch.object(run,'read_calendars',return_value=({},[])), \
                      patch.object(run,'linked_source_catalogue',return_value=({},{})),patch.object(run,'excel_result_sources',return_value={}), \
                      patch.object(run.Fetcher,'get',get),contextlib.redirect_stdout(io.StringIO()):
                     run.run(argparse.Namespace(output=folder,fixtures=None,limit=0,workers=1))

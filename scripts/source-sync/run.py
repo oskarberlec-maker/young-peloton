@@ -16,14 +16,19 @@ from confirmations import dates_only, edition, identity, CALENDAR
 from uci_discovery import calendar_entries, matching_2026_edition, confirmed_uci_detail, edition_from_uci_calendar
 from core import canonical, Page, normalized
 from catalogue import linked_source_catalogue, excel_result_sources
-from transport import Fetcher, DeferredSource
+from transport import Fetcher, DeferredSource, moved_resource
 from discovery import edition_links
-from federation_calendar import calendar_seeds, FFCCalendar, calendar_links, has_2027_dates, has_year_dates, calendar_date_evidence
+from federation_calendar import calendar_seeds, FFCCalendar, calendar_links, has_2027_dates, has_year_dates, calendar_date_evidence, ffc_calendar_empty
 from pdf_evidence import pdf_evidence
 from conflicts import reconcile
 from ffc_discovery import event_id as ffc_event_id, calendar_entries as ffc_entries, detail as ffc_detail, non_junior_detail
+from confirmations import edition as new_edition
+from national_calendars import read_calendars, fetch_details, plan as national_plan
+from relevance import prune
 
-from reporting import review_category, coverage
+from reporting import review_category, coverage, review_reasons, review_issue, legacy_review_reasons, host_summaries
+from scheduling import (had_2027_evidence, is_cold, cold_due, parked_hosts, choose_probes,
+                        update_host_blocks)
 
 ROOT = Path(__file__).resolve().parents[2]
 READER_VERSION = 10
@@ -140,13 +145,40 @@ def run(args):
                 registry[url]['races'].update(ids)
         except (ValueError, KeyError, TypeError):
             continue
+    # Result lists, documents, timing/social pages and past-season event records
+    # can never confirm a 2027 date; their next editions come from national calendars.
+    seeds = set(federation_seeds) | {'https://swecyclingonline.se/'}
+    cleanup = prune(registry, previous.get('sources', {}), {rid: race['date'] for rid, race in by_id.items()},
+                    discovery_registry, seeds)
+    print(json.dumps({'sourceCleanup': {k: v for k, v in cleanup.items() if k != 'samples'}}), flush=True)
+    priority = [u for u in registry if re.search(r'(?<!\d)2027(?!\d)', u) or any(by_id.get(i, {}).get('date', '').startswith('2027-') for i in registry[u]['races'])]
+    # Sources that can affect 2027 data run daily. Sources whose last full read
+    # found no 2027 evidence rotate weekly; hosts denying access for several
+    # consecutive days are parked and probed weekly. --full disables both.
+    today = dt.date.fromisoformat(now[:10])
+    tiered = not args.fixtures and not getattr(args, 'full', False)
+    previous_sources = previous.get('sources', {})
+    host_blocks = previous.get('hostBlocks', {})
+    parked = parked_hosts(host_blocks) if tiered else set()
+    probes = choose_probes(sorted(registry), previous_sources, parked, host_blocks, today)
+    always_daily = set(priority) | set(discovery_registry) | set(federation_seeds)
+    skipped = {}
+    for u in registry:
+        host = urlsplit(u).hostname
+        if host in parked:
+            if probes.get(host) != u:
+                skipped[u] = 'parkedHost'
+            # The weekly probe is always sent, even if the rotation would skip it.
+        elif (tiered and u not in always_daily and is_cold(previous_sources.get(u), READER_VERSION)
+              and not cold_due(u, previous_sources[u], today)):
+            skipped[u] = 'notDueToday'
     # Interleave hosts so thousands of one federation's pages don't block all workers.
     from collections import defaultdict, deque
     groups = defaultdict(deque)
     for u in sorted(registry):
-        groups[urlsplit(u).hostname].append(u)
-    priority = [u for u in registry if re.search(r'(?<!\d)2027(?!\d)', u) or any(by_id.get(i, {}).get('date', '').startswith('2027-') for i in registry[u]['races'])]
-    urls = list(priority)
+        if u not in skipped:
+            groups[urlsplit(u).hostname].append(u)
+    urls = [u for u in priority if u not in skipped]
     priority = set(priority)
     while groups:
         for host in list(groups):
@@ -160,12 +192,19 @@ def run(args):
     fetcher = Fetcher()
     fetcher.cooldowns = {host: until for host, until in previous.get('hostCooldowns', {}).items()
                          if isinstance(until, (int, float)) and until > time.time()}
-    state = {'schemaVersion': 1, 'sources': dict(previous.get('sources', {})), 'discoveredSources': dict(discovery_registry)}
+    # Dropped sources leave the state too, so it only describes monitored links.
+    state = {'schemaVersion': 1, 'sources': {u: rec for u, rec in previous.get('sources', {}).items() if u in registry},
+             'discoveredSources': dict(discovery_registry)}
     proposed = []
     new_editions = []
     counts = {**link_metrics,'excelSourceRows':28975,'excelUniquePairs':imported_pairs,
               'excelRaceIds':len(imported_excel),'excelUnmappedRaceIds':len(unmapped_excel_ids),
               'catalogueRaces':len(catalog),'catalogueLinks':catalog_count,'totalSources': len(registry), 'attempted': 0, 'successful': 0, 'errors': 0, 'supportedSources': 0, 'changedSources': 0, 'needsReview': 0, 'updatedRaces': 0, 'deferred': 0, 'notModified': 0, 'historicalSources': 0, 'discovered2027Sources': 0}
+    counts['droppedSources'] = cleanup['droppedSources']
+    counts['sourceCleanup'] = {k: cleanup[k] for k in ('byReason', 'topHosts')}
+    counts['notDueToday'] = sum(reason == 'notDueToday' for reason in skipped.values())
+    counts['parkedHostSources'] = sum(reason == 'parkedHost' for reason in skipped.values())
+    counts['scheduledSources'] = len(urls)
     review = []
     fixtures = Path(args.fixtures) if args.fixtures else None
 
@@ -220,11 +259,25 @@ def run(args):
                         changes, evidence = interpret_observation(rid, observed, url)
                         updates.extend(changes)
                         record.setdefault('observations', {})[rid] = evidence
-                pending_review = {'sourceUrl': url, 'reason': 'Previously detected source change still needs a supported reader or review'} if record.get('needsReview') else None
-                return url, record, updates, pending_review, [tuple(item) for item in prev.get('discoveryCandidates', [])]
+                # An unchanged representation keeps its last reasons; legacy records
+                # are reclassified rather than staying flagged indefinitely.
+                reasons = prev['reviewReasons'] if 'reviewReasons' in prev else legacy_review_reasons(prev)
+                record.pop('hadTargetEvidence', None)
+                record.update(reviewReasons=reasons, needsReview=bool(reasons), had2027Evidence=had_2027_evidence(prev))
+                return url, record, updates, review_issue(url, reasons), [tuple(item) for item in prev.get('discoveryCandidates', [])]
             record.pop('uciDetail', None)
             record.pop('ffcDetail', None)
             record.pop('ffcNonJunior', None)
+            record.pop('ffcCalendarEmpty', None)
+            # A redirect that kept the resource (domain migration, same-depth move
+            # on the same site) is read at its new location; others stay review.
+            moved = bool(result['redirectedHost']) and moved_resource(url, result.get('finalUrl', url))
+            read_url = result['finalUrl'] if moved else url
+            unread_redirect = bool(result['redirectedHost']) and not moved
+            if moved:
+                record['movedTo'] = read_url
+            else:
+                record.pop('movedTo', None)
             body = result.pop('body')
             raw_hash = hashlib.sha256(body).hexdigest()
             decoded = body.decode('utf-8', errors='replace')
@@ -232,7 +285,7 @@ def run(args):
             page = None
             if 'html' in result['contentType']:
                 page = Page(decoded)
-                if urlsplit(url).hostname == 'competitions.ffc.fr' and urlsplit(url).path.rstrip('/') == '/calendrier':
+                if urlsplit(read_url).hostname == 'competitions.ffc.fr' and urlsplit(read_url).path.rstrip('/') == '/calendrier':
                     page.ffc_calendar = FFCCalendar(decoded).entries
                 # Exclude scripts/tokens and style churn from unsupported-page notices.
                 page_hash = hashlib.sha256(('\n'.join(page.lines) + json.dumps(page.ld, sort_keys=True) + json.dumps(page.props, sort_keys=True)).encode()).hexdigest()
@@ -241,27 +294,32 @@ def run(args):
                     evidence = pdf_evidence(body)
                 except ValueError as error:
                     evidence = {'has2027': False, 'snippets': [], 'publication': 'manual-review-only', 'error': str(error)}
+                # PDFs never publish; only those mentioning 2027 are worth a reviewer's time.
+                reasons = ['pdf_2027_review'] if evidence['has2027'] else []
+                record.pop('hadTargetEvidence', None)
                 record.update(result, readerVersion=READER_VERSION, hash=raw_hash, rawHash=raw_hash,
                               status='ok', lastCheckedAt=now, observations={}, supportedRecords=0,
-                              notModified=False, changed=False, needsReview=True, pdfEvidence=evidence,
-                              targetYearEvidence=evidence['has2027'])
-                return url, record, [], {'sourceUrl': url, 'reason': 'PDF calendar requires manual identity and category review',
-                                         'pdfEvidence': evidence}, []
+                              notModified=False, changed=False, needsReview=bool(reasons), reviewReasons=reasons,
+                              pdfEvidence=evidence, targetYearEvidence=evidence['has2027'], had2027Evidence=False)
+                issue = review_issue(url, reasons)
+                if issue:
+                    issue['pdfEvidence'] = evidence
+                return url, record, [], issue, []
             observations = {}
             updates, parse_errors = [], []
             supported = 0
-            if not result['redirectedHost']:
+            if not unread_redirect:
                 # Shared calendar URLs cannot safely identify individual subraces
                 # unless the reader itself verifies a stable ID.
                 # Result and eligibility links may also publish structured 2027
                 # editions. Only process secondary URLs with explicit Schema.org
                 # data; broad result lists and plain-text year mentions do not qualify.
                 secondary = (registry[url]['secondary'] - registry[url]['primary']) if (page is not None and has_2027_dates(page) and
-                    ('application/ld+json' in decoded.lower() or urlsplit(url).hostname in ('competitions.ffc.fr', 'www.federciclismo.it'))) else set()
+                    ('application/ld+json' in decoded.lower() or urlsplit(read_url).hostname in ('competitions.ffc.fr', 'www.federciclismo.it'))) else set()
                 for rid in sorted(registry[url]['primary'] | secondary):
                     race = by_id[rid]
                     try:
-                        observed = dates_only(decoded, result['contentType'], race, url, page=page,
+                        observed = dates_only(decoded, result['contentType'], race, read_url, page=page,
                                               linked_edition=url in state['discoveredSources'])
                         if observed:
                             supported += 1
@@ -271,26 +329,28 @@ def run(args):
                     except (ValueError, KeyError, TypeError) as e:
                         parse_errors.append({'raceId': rid, 'reason': str(e)[:200]})
             record['ffcCalendarEntries'] = []
-            if page is not None and not result['redirectedHost']:
-                record['ffcCalendarEntries'] = ffc_entries(page, url)
+            if page is not None and not unread_redirect:
+                record['ffcCalendarEntries'] = ffc_entries(page, read_url)
+                if not record['ffcCalendarEntries'] and ffc_calendar_empty(page, read_url):
+                    record['ffcCalendarEmpty'] = True
                 try:
-                    record['ffcDetail'] = ffc_detail(page, url, now)
-                    record['ffcNonJunior'] = non_junior_detail(page, url) if not record['ffcDetail'] else None
+                    record['ffcDetail'] = ffc_detail(page, read_url, now)
+                    record['ffcNonJunior'] = non_junior_detail(page, read_url) if not record['ffcDetail'] else None
                     if record['ffcDetail']:
                         supported = max(1, supported)
                 except (ValueError, KeyError, TypeError) as e:
                     parse_errors.append({'reason': str(e)[:200]})
-                candidates.extend(calendar_links(page, url, known_names))
+                candidates.extend(calendar_links(page, read_url, known_names))
                 for rid in sorted(registry[url]['primary']):
                     if rid in by_id:
-                        candidates.extend((link, rid) for link in edition_links(page, by_id[rid], url))
+                        candidates.extend((link, rid) for link in edition_links(page, by_id[rid], read_url))
                 candidates.extend((entry['sourceUrl'], None) for entry in record['ffcCalendarEntries'])
-            record['calendarDateEvidence'] = calendar_date_evidence(page, url) if page is not None else {}
+            record['calendarDateEvidence'] = calendar_date_evidence(page, read_url) if page is not None else {}
             record['discoveryCandidates'] = [list(item) for item in dict.fromkeys(candidates)][:500]
             for missing_id in sorted(set(prev.get('observations', {})) - set(observations)):
                 parse_errors.append({'raceId': missing_id, 'reason': 'Previously supported 2027 evidence is no longer present'})
             target_year = bool(page is not None and has_2027_dates(page))
-            had_target_evidence = bool(prev.get('hadTargetEvidence') or prev.get('observations'))
+            had_target_evidence = had_2027_evidence(prev)
             historical = bool(page is not None and (re.search(r'(?<!\d)2026(?!\d)', url) or has_year_dates(page, 2026))
                               and not target_year and not supported and not had_target_evidence)
             changed = bool(prev.get('hash') and prev['hash'] != page_hash)
@@ -299,19 +359,25 @@ def run(args):
             if supported:
                 # For supported readers, actual field changes are the meaningful signal.
                 changed = bool(updates or parse_errors)
-            calendar_read = bool(record['ffcCalendarEntries'])
+            # An explicitly empty FFC search window is a complete read, not a gap.
+            calendar_read = bool(record['ffcCalendarEntries'] or record.get('ffcCalendarEmpty'))
             if calendar_read:
                 changed = False
-            needs_review = not calendar_read and bool((target_year and not supported) or parse_errors or result['redirectedHost'] or (changed and not supported and not historical) or (prev.get('observations') and not supported) or (prev.get('needsReview') and not supported and not historical))
+            # Reasons are recomputed from this read; nothing stays flagged merely
+            # because it was flagged before. A changed page without 2027 evidence
+            # is not a review item. Lost validated 2027 evidence always is.
+            reasons = [] if calendar_read else review_reasons(
+                target_year=target_year, supported=bool(supported), parse_errors=bool(parse_errors),
+                redirected=unread_redirect, had_2027=had_target_evidence)
             known_edition = any(by_id.get(rid, {}).get('date', '').startswith('2027-') for rid in registry[url]['races'])
             if record.get('ffcNonJunior') and not (known_edition or supported or parse_errors or had_target_evidence or prev.get('ffcDetail')):
-                needs_review = False
+                reasons = []
                 changed = False
-            record.update(result, readerVersion=READER_VERSION, historicalOnly=historical, targetYearEvidence=target_year, hadTargetEvidence=bool(had_target_evidence or observations), notModified=False, hash=page_hash, rawHash=raw_hash, status='ok', lastCheckedAt=now, observations=observations, supportedRecords=supported, changed=changed, needsReview=needs_review)
+            record.pop('hadTargetEvidence', None)
+            record.update(result, readerVersion=READER_VERSION, historicalOnly=historical, targetYearEvidence=target_year, had2027Evidence=bool(had_target_evidence or observations), notModified=False, hash=page_hash, rawHash=raw_hash, status='ok', lastCheckedAt=now, observations=observations, supportedRecords=supported, changed=changed, needsReview=bool(reasons), reviewReasons=reasons)
             for key in ('error',):
                 record.pop(key, None)
-            reason = {'sourceUrl': url, 'reason': 'Changed or unparseable source; no speculative update', 'details': parse_errors[:10]} if needs_review else None
-            return url, record, updates, reason, candidates
+            return url, record, updates, review_issue(url, reasons, parse_errors), candidates
         except Exception as e:
             if url.startswith('https://www.uci.org/competition-details/2027/ROA/'):
                 uci_responses[url] = e
@@ -321,6 +387,7 @@ def run(args):
             return url, record, [], {'sourceUrl': url, 'reason': record['error'], 'deferred': isinstance(e, DeferredSource)}, []
 
     discovered = {}
+    promoted = set()
 
     def collect(results):
         for url, record, updates, issue, candidates in results:
@@ -336,6 +403,9 @@ def run(args):
             new_editions.extend(p for p in updates if 'newEdition' in p)
             proposed.extend(p for p in updates if 'newEdition' not in p)
             for child, rid in candidates:
+                if skipped.get(child) == 'notDueToday':
+                    # A fresh link from a checked page makes a cold source relevant today.
+                    promoted.add(child)
                 if child in registry:
                     if rid is not None and rid not in registry[child]['primary']:
                         entry = state['discoveredSources'].setdefault(child, {'parent': url, 'raceIds': []})
@@ -361,7 +431,12 @@ def run(args):
                 state['discoveredSources'][url] = {'parent': entry['parent'], 'raceIds': sorted(entry['races']), 'federationCandidate': not entry['races']}
             counts['discovered2027Sources'] = len(children)
             counts['totalSources'] = len(registry)
-            collect(pool.map(check, children))
+            # Rotation-skipped sources linked from today's pages are checked now.
+            for url in promoted:
+                skipped.pop(url, None)
+            counts['promotedFromRotation'] = len(promoted)
+            counts['notDueToday'] -= len(promoted)
+            collect(pool.map(check, children + sorted(promoted - set(children))))
 
     # All calendar/detail requests share the registry and bounded discovery pool.
     # On 304 the validated fields and calendar identities remain available; only
@@ -378,6 +453,8 @@ def run(args):
     counts['duplicatesSkipped'] = 0
     counts['ffcNonJuniorEntries'] = 0
     counts['ffcEntriesAwaitingVerification'] = 0
+    # Source-level review items, so one FFC event page is reported once.
+    source_issues = {item['sourceUrl']: item for item in review if item.get('reasons')}
     for url, candidates in ffc_candidates.items():
         details = current_sources.get(url, {}).get('ffcDetail')
         if not details:
@@ -390,8 +467,14 @@ def run(args):
                 continue
             counts['ffcEntriesAwaitingVerification'] += 1
             # Missing detail is not conflicting identity or proof of eligibility.
-            review.append({'sourceUrl': url, 'reason': 'FFC calendar entry awaits unambiguous U19 road detail verification',
-                           'category': 'eligibility_unverified' if rec else 'detail_unavailable'})
+            item = {'sourceUrl': url, 'reason': 'FFC calendar entry awaits unambiguous U19 road detail verification',
+                    'category': 'eligibility_unverified' if rec else 'detail_unavailable'}
+            # "2027 dates but no reader" says the same thing less precisely: merge it.
+            own = source_issues.get(url)
+            if own is not None and own.get('category') == 'needs_reader_2027':
+                review.remove(own)
+                item['reasons'] = [item['category'], *(r for r in own['reasons'] if r != 'needs_reader_2027')]
+            review.append(item)
             continue
         if any(normalized(candidate['name']) != normalized(details['name']) or
                'FR-FFC-' + candidate['eventId'] != details['officialEventId'] for _, candidate in candidates):
@@ -445,6 +528,10 @@ def run(args):
             counts['calendarNewCandidates2027'] = 0
             for candidate in candidates:
                 rid = candidate['id']
+                if rid not in by_id and any(known.startswith(rid + '-') for known in by_id):
+                    # A championship already entered per junior category (e.g. uci-2027-81391-mj).
+                    counts['calendarChampionshipsKnown'] = counts.get('calendarChampionshipsKnown', 0) + 1
+                    continue
                 if rid not in by_id:
                     counts['calendarNewCandidates2027'] += 1
                 try:
@@ -503,6 +590,29 @@ def run(args):
         except Exception as e:
             counts['calendarChecked'] = False
             review.append({'sourceUrl': CALENDAR, 'reason': str(e)[:250]})
+
+    # Whole national calendars: the 2027 records that no stored link points to.
+    national_unmatched = []
+    state['nationalCalendars'] = previous.get('nationalCalendars', {})
+    if not fixtures and not args.limit:
+        try:
+            calendars, calendar_review = read_calendars(fetcher, previous=state['nationalCalendars'])
+            for result in calendars.values():
+                fetch_details(fetcher, result['reader'], [e for e in result['entries'] if e['road'] and e['sexes']])
+            national = national_plan(calendars, list(by_id.values()), now, new_edition)
+        except Exception as e:  # a reader bug must not stop the daily scan
+            review.append({'sourceUrl': 'https://www.youngpeloton.eu/', 'category': 'unsupported_or_changed',
+                           'reason': 'National calendar stage failed: ' + str(e)[:200]})
+        else:
+            review.extend(calendar_review + national['review'])
+            proposed.extend(national['proposed'])
+            calendar_verified.extend(national['verified'])
+            new_editions.extend(national['newEditions'])
+            national_unmatched = national['unmatched']
+            counts['nationalCalendars'] = national['stats']
+            state['nationalCalendars'] = {name: {'lastCheckedAt': now, 'pages': result['pages'],
+                                                 'entries': len(result['entries']), 'pageErrors': len(result['errors'])}
+                                          for name, result in calendars.items()}
 
     verified = [
         {'raceId': observed.get('targetRaceId', rid), 'fields': observed['fields'], 'sourceUrl': url}
@@ -581,6 +691,30 @@ def run(args):
         history['changes'].append({'at': now, 'raceId': rid, 'sourceUrl': change['sourceUrl'], 'adapter': change['adapter'], 'before': before, 'after': change['fields']})
     counts['existingDatesUpdated'] = len({p['raceId'] for p in proposed})
     counts['updatedRaces'] = len({p['raceId'] for p in proposed}) + added
+    # Persist consecutive blocked days per host. A parked host is one actionable
+    # item, not thousands of daily deferrals.
+    attempted_by_host = defaultdict(list)
+    for url, rec in state['sources'].items():
+        if rec.get('lastAttemptAt') == now:
+            attempted_by_host[urlsplit(url).hostname].append(rec)
+    # A host whose sources were all removed by the cleanup is no longer monitored.
+    monitored_hosts = {urlsplit(u).hostname for u in registry}
+    state['hostBlocks'] = {host: block for host, block in update_host_blocks(
+        host_blocks, attempted_by_host, dict(fetcher.blocked), set(probes), today, now).items()
+        if host in monitored_hosts}
+    skipped_by_host = Counter(urlsplit(u).hostname for u, why in skipped.items() if why == 'parkedHost')
+    counts['parkedHosts'] = {}
+    for host in sorted(parked):
+        block = state['hostBlocks'].get(host)
+        if not block:
+            continue  # Its probe succeeded this run; all sources return tomorrow.
+        counts['parkedHosts'][host] = {k: block.get(k) for k in ('days', 'since', 'reason', 'lastProbeAt')} | {
+            'skippedSources': skipped_by_host[host]}
+        review.append({'sourceUrl': 'https://' + host + '/', 'category': 'host_parked',
+                       'skippedSources': skipped_by_host[host],
+                       'reason': f"Host parked after {block.get('days')} consecutive blocked days "
+                                 f"({block.get('reason')}); {skipped_by_host[host]} sources not checked, "
+                                 f"probed weekly. Consider removing these sources or requesting access."})
     # Review categories distinguish access failures, unsupported readers,
     # and genuine identity/date conflicts. Large source lists must be
     # understandable without downloading thousands of individual rows.
@@ -609,27 +743,37 @@ def run(args):
                                             bool(rec.get('targetYearEvidence') or rec.get('observations'))
                                             for rec in state['sources'].values())
     counts['newlyConfirmedRaceDates'] = added
+    national_ids = {item['newEdition']['id'] for item in new_editions if item['adapter'].startswith('national-calendar-')}
+    counts['nationalCalendarNewEditions'] = len(national_ids & added_ids)
+    counts['nationalCalendarUnmatchedJunior'] = len(national_unmatched)
     counts['new2027RacesDiscovered'] = len({item['newEdition']['id'] for item in new_editions if not item['newEdition'].get('source2026Id')
                                           and item['newEdition']['id'] in added_ids})
+    counts.update(host_summaries(review, registry, state['sources'], now))
     priority_review = sorted((item for item in review if not item.get('deferred')), key=lambda item: (
-        item.get('category') not in ('date_conflict', 'identity_conflict'),
+        item.get('category') not in ('date_conflict', 'identity_conflict', 'lost_2027_evidence'),
         not state['sources'].get(item.get('sourceUrl'), {}).get('targetYearEvidence', False),
         item.get('host') not in ('competitions.ffc.fr', 'www.federciclismo.it', 'cycling.vlaanderen', 'mijn.knwu.nl'),
         item.get('sourceUrl', '')))
     counts['importantUnresolvedSources'] = [{k: item[k] for k in ('sourceUrl', 'reason', 'category') if k in item}
                                            for item in priority_review[:20]]
+    # Redirects read at their new location; the list lets a person update stored links in bulk.
+    moved_sources = sorted(({'sourceUrl': url, 'movedTo': rec['movedTo']} for url, rec in state['sources'].items()
+                            if rec.get('lastCheckedAt') == now and rec.get('status') == 'ok' and rec.get('movedTo')),
+                           key=lambda item: item['sourceUrl'])
+    counts['movedSources'] = len(moved_sources)
     counts['reportEntries'] = len(review)
     counts['httpRequests'] = fetcher.requests
     counts['retries'] = fetcher.retries
     counts['deferredHosts'] = dict(sorted(fetcher.blocked.items()))
     counts['durationSeconds'] = round(time.monotonic() - started, 2)
-    counts.update(coverage(registry, state['sources'], by_id, now))
+    counts.update(coverage(registry, state['sources'], by_id, now, skipped))
     state['hostCooldowns'] = {host: until for host, until in fetcher.cooldowns.items() if until > time.time()}
     finished = dt.datetime.now(dt.timezone.utc).isoformat().replace('+00:00', 'Z')
     # Keep history complete in the data branch (Git also preserves prior snapshots).
-    status = {'schemaVersion': 1, 'lastRunAt': finished, 'startedAt': now, 'readerVersion': READER_VERSION, 'complete': counts['attempted'] == len(registry), 'mode': 'fixture' if fixtures else 'live', **counts, 'invalidSourceCount': len(invalid), 'review': review, 'supportedAdapters': ['UCI 2027 competition details', 'FFC event records', 'FCI event records', 'Schema.org Event with exact name and season'], 'targetYear': 2027, 'updateScope': 'verified 2027 dates of known or uniquely identified new UCI/FFC U19 road races', 'note': 'All source URLs are accounted for. Transient failures receive bounded retries; repeated access denials defer the remaining host sources until the next run without bypassing restrictions. Explicit same-site 2027 links are checked with the same identity and date rules. Conflicting dates are retained for review. 2026 archives are preserved.'}
+    status = {'schemaVersion': 1, 'lastRunAt': finished, 'startedAt': now, 'readerVersion': READER_VERSION, 'complete': counts['attempted'] + len(skipped) == len(registry), 'mode': 'fixture' if fixtures else 'live', **counts, 'invalidSourceCount': len(invalid), 'review': review, 'movedSourcesList': moved_sources,'supportedAdapters': ['UCI 2027 competition details', 'FFC event records', 'FCI event records', 'Schema.org Event with exact name and season', 'National calendars: FCI (IT), RFEC (ES), Cycling Vlaanderen (BE), KNWU (NL)'], 'targetYear': 2027, 'updateScope': 'verified 2027 dates of known or uniquely identified new UCI/FFC U19 road races, 2027 editions of known U19 road races listed in national federation calendars, and new U19 road races those calendars list with a junior class', 'note': 'All monitored source URLs are accounted for: checked, waiting for their weekly recheck (no 2027 information found), or on a parked host. Result lists, documents, timing and social media pages and past-season event records are not monitored; 2027 editions are read from national federation calendars instead. Transient failures receive bounded retries; repeated access denials defer the remaining host sources without bypassing restrictions, and hosts blocked for several consecutive days are parked and probed weekly. Explicit same-site 2027 links are checked with the same identity and date rules. Conflicting dates are retained for review. 2026 archives are preserved.'}
     overlay['updatedAt'] = now
-    for name, data in [('state', state), ('overrides', overlay), ('history', history), ('status', {k:v for k,v in status.items() if k != 'review'}), ('report', status)]:
+    report = {**status, 'nationalCalendarUnmatched': national_unmatched[:400], 'sourceCleanupSamples': cleanup['samples']}
+    for name, data in [('state', state), ('overrides', overlay), ('history', history), ('status', {k:v for k,v in status.items() if k != 'review'}), ('report', report)]:
         (out / (name + '.json')).write_text(json.dumps(data, ensure_ascii=False, separators=(',', ':')) + '\n')
     print(json.dumps(status | {'review': len(review)}, ensure_ascii=False), flush=True)
     if os.environ.get('GITHUB_STEP_SUMMARY'):
@@ -643,4 +787,6 @@ if __name__ == '__main__':
     parser.add_argument('--limit', type=int, default=0)
     parser.add_argument('--workers', type=int, default=12)
     parser.add_argument('--fixtures')
+    parser.add_argument('--full', action='store_true',
+                        help='Check every registered source, ignoring the weekly rotation and parked hosts')
     run(parser.parse_args())

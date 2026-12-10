@@ -1,3 +1,65 @@
+## National calendars and source cleanup (6 December 2026)
+
+**Why.** Almost every stored link belongs to one 2026 occurrence: result lists,
+start lists and PDFs, timing pages, social media posts, and federation event
+records whose ID is issued per season (FFC `/2026/`, FCI `raceid`, KNWU
+`/calendar/races/<id>`, RFEC `smartweb/inscripciones/prueba/<id>`, British
+Cycling and CTT event IDs, …). The 2027 edition of such a race gets a new record
+that no stored link points to, so these links can never confirm a 2027 date.
+Of 14,387 registered sources, 13,215 were of this kind.
+
+**Source cleanup** (`relevance.py`). Before scheduling, the registry drops links
+classified as `results_page`, `document`, `timing_results`, `social_media`,
+`file_sharing`, `past_season_record` or `past_season_calendar`. Protection
+always wins: a link tied to a 2027 race, carrying 2027 in its address,
+discovered from a 2027 page, used as a calendar seed, or with any recorded
+2027 evidence (observations, 2027 dates, FFC/UCI detail, a PDF mentioning
+2027) stays monitored. Dropped links also leave `state.json`, and parked hosts
+without monitored links stop appearing in review. `status.json` reports
+`droppedSources` and `sourceCleanup` (by reason and host); `report.json` has
+samples. The race pages still show every archived link.
+
+**National calendars** (`national_calendars.py`). Each run reads the whole 2027
+calendar of:
+
+| Federation | Calendar | Junior evidence |
+| --- | --- | --- |
+| FCI (IT) | monthly road search `ricerca-gare/?site=strada_it&anno2=2027`, all pages; event page for stage-race end dates and cancellations | class `(1.14)`/`(2.14)` Juniores, `(1.16)` Donne Juniores, UCI `MJ`/`WJ` |
+| RFEC (ES) | season page `smartweb/seccion/calendario/rfec/2027` | discipline Carretera, categories `Junior` / `Junior fem.` |
+| Cycling Vlaanderen (BE) | `races.json` for 2027 (the data behind the public kalender); requests not yet approved are ignored | categories `1.14*`, `2.14*`, `MJ*` / `1.16`, `1.16J`, `WJ*` |
+| KNWU (NL) | Foys platform API behind mijn.knwu.nl (`cycling/public-api/v1/races`, junior road categories, newest first; federation ID from the public app configuration); only Approved/Scheduled races, one entry per event and sex | categories U18/U19 (1e/2e jaars Junior), Men/Women Junior 17/18 |
+
+An entry matches a known race only by country, sex (from the junior category)
+and the official name without edition numbers, years and junior labels
+("59° COPPA BELRICETTO" = "60° COPPA BELRICETTO"; "DIA 1" ≠ "DIA 2"), and only
+within six weeks of the previous edition's anniversary. Then:
+
+- an existing 2027 edition gets the calendar dates as independent evidence;
+  conflicting official dates go to review and existing dates are kept. A
+  differing date of a non-UCI edition is proposed as an update;
+- a known 2026 race gets a `confirmed-2027-*` edition with the federation ID
+  (`IT-FCI-…`, `ES-RFEC-…`, `BE-CYCLING-VLAANDEREN-…`), except for UCI classes
+  (left to the UCI calendar reader), entries without a known end date, and
+  entries that might duplicate another 2027 race on the same day (review);
+- several matching races are an `identity_conflict` review item;
+- junior road races not in Young Peloton are listed in
+  `report.json` → `nationalCalendarUnmatched`, never added automatically.
+
+A reader that adds more than 150 editions at once is stopped by a circuit
+breaker, and a calendar that suddenly returns no events after a full one is
+reported as `unsupported_or_changed`. First live read (6 December 2026):
+FCI 42 junior road entries, RFEC 94, Cycling Vlaanderen 13 → 65 new 2027
+editions, 18 confirmations of existing ones, 2 ambiguous review items.
+
+KNWU names are "<event> — <race>"; only the event part is matched, and several
+classes of one event on the same day count as one event. On 6 December 2026
+KNWU listed 146 junior road races for 2027, none approved yet; with approval
+about 77 would match known races.
+
+Not yet covered: rad-net (DE) and British Cycling deny automated access.
+
+---
+
 ## Verified ID reconciliation and auditable failures (9 November 2026)
 
 The original generated legacy source catalogue uses `xl-*` row IDs, not the
@@ -366,3 +428,130 @@ start). This is reader verification, not a claim that all four are new to the
 published catalogue; the normal pipeline still deduplicates them.
 The captured Pévèle event header is a regression fixture. V9 increments the
 reader version so cached V8 observations are not reused without rereading.
+
+## V10: weekly rotation, parked hosts and actionable review (26 November 2026)
+
+Measured on the 25 November run: 14,281 sources, 2 h 37 min, 121 sources with
+readable 2027 evidence, 3,813 deferred URLs (3,226 from one host that denies
+access every day) and 7,529 review items. 3,168 of the review items came from a
+legacy `hadTargetEvidence` flag set by pre-2027 readers that never reset, and
+2,646 more only from carrying the previous run's flag forward.
+
+**Weekly rotation.** A source is *cold* when its last full read (current reader
+version) was successful and found nothing that can affect 2027 data: no
+observations, no supported records, no 2027 dates, no validated 2027 history,
+no FFC calendar/detail/non-junior record, no UCI detail, no review reason and
+no discovery links. Cold sources are checked on a deterministic weekly slot
+(`sha256(url) % 7`), with a catch-up if more than 7 days passed. Sources with a
+2027 URL, sources linked to a 2027 race, discovered sources and federation
+calendar seeds are always checked daily. A cold source linked from a page
+checked today is promoted and checked the same day. New sources, errors and
+deferrals are never cold. A reader version change makes every source hot once.
+
+**Parked hosts.** `state.json.hostBlocks` counts consecutive calendar days on
+which a host was blocked (repeated 403, 429/Retry-After or repeated network
+failures). After 3 days the host is parked: its sources are not requested and
+the report contains one `host_parked` review item instead of thousands of
+deferrals. One source per parked host (the least recently tried) is probed
+weekly. Any reachable response (success, 304, or a page-level 404/410)
+releases the host and its sources return the next day.
+
+**Review reasons.** Each full read computes `reviewReasons`; nothing stays
+flagged because it was flagged before. A changed page without 2027 evidence is
+not a review item. Reasons, most important first: `lost_2027_evidence`
+(validated 2027 observations are no longer readable; persists until resolved),
+`unsupported_or_changed` (a supported reader raised a parse error),
+`needs_reader_2027` (2027 dates but no reader), `redirected`. PDFs are review
+items only when they mention 2027 (`pdf_2027_review`). On a 304 the previous
+reasons are reused; pre-V10 records are reclassified from stored evidence.
+`had2027Evidence` replaces the legacy `hadTargetEvidence`.
+
+**Reporting.** `status.json` adds `scheduledSources`, `notDueToday`,
+`promotedFromRotation`, `parkedHostSources`, `parkedHosts`, `reviewByHost`
+(review items grouped per host) and `hostsWithoutReader` (sources reached
+without a usable reader, ranked by linked races: the priority list for new
+readers). `sourceOutcomes` adds `notDueToday` and `parkedHost`. A report is
+`complete` when `attempted + notDueToday + parkedHostSources == totalSources`;
+skipped sources keep their previous records and are never counted as successful.
+
+**Full scan.** `run.py --full` ignores the rotation and parked hosts. The
+workflow does not expose this yet; adding a `full` input to
+`.github/workflows/daily-sources.yml` needs a push with the `workflow` scope.
+
+Simulated on the 25 November state: about 1,900 URLs per day once the
+denying hosts are parked (about 35 minutes of serial FFC requests instead of
+about 2.5 hours), and 320 review flags on readable sources instead of 7,189,
+before redirects, conflicts and eligibility items are added. The rules that
+decide what is published are unchanged; READER_VERSION stays 9 because no
+reader changed.
+
+## V11: one item per FFC event and redirects read at their new location (27 November 2026)
+
+Measured on the 27 November run: 866 review items, 706 of them on
+`competitions.ffc.fr`. 347 FFC event pages were reported twice (once as
+`needs_reader_2027`, once as `eligibility_unverified`), 7 were empty two-week
+calendar windows and 60 sources were `redirected`.
+
+**One item per FFC event.** When an FFC calendar entry awaits U19
+verification, the page's own `needs_reader_2027` item is merged into the
+`eligibility_unverified` item (other reasons are kept in `reasons`).
+
+**Explicit non-U19 FFC codes.** `ffc_categories.NON_JUNIOR_CODES` lists the
+Annexe II road codes whose official label names only non-U19 categories
+(Elite/Open/Access, U23, Masters, women without U19, U17 and younger,
+cyclosportives/randonnées, professional criteriums, other-category
+championships, Coupe de France N1/N2/N3). Women Elite UCI classes (`WE.x`)
+are excluded like `ME.x`. Every U19/junior code and every label that does not
+name a category (club, gentleman, corporatif, circuit fermé, divers, Avenir,
+Outre-Mer, contre-la-montre pour toutes et tous, brevet jeune cycliste) stays
+in review. This is a reporting exclusion only; the same safety checks apply
+(clean header, 2027, U19/junior not mentioned, known editions stay in review).
+On a random sample of 40 current `eligibility_unverified` pages, 39 are
+excluded; the remaining one is `1.52` (unlabelled).
+
+**Empty FFC calendar windows.** A search window that shows both
+"0 compétition du … au …" and "Aucune compétition à la date sélectionnée" is
+a complete read (`ffcCalendarEmpty`), not a missing reader. A layout change
+falls back to review.
+
+**Redirects.** `transport.moved_resource` accepts a redirect when the
+resource is the same: the identical path and query on a new host (rfec.com to
+the regional federation on the same platform, swisscycling.ch to
+swiss-cycling.ch, www/non-www), or a new path of the same depth on the same
+site (hri.is `/vidburdur/585` to `/keppni/671`). The page is then read at its
+new location with the normal readers (host dispatch uses the new URL) and
+`state.json` stores `movedTo`. Redirects to a home page, a shallower or
+deeper page, a login/error page or a different resource stay `redirected`.
+`status.json` adds `movedSources` and `report.json` adds `movedSourcesList`
+(old and new URL) for updating stored links in bulk; the race data on `main`
+is not rewritten by the scan. On the 27 November state, 67 of 85 redirected
+sources are accepted.
+
+Publication rules are unchanged; READER_VERSION stays 9 (FFC event pages,
+calendar seeds and redirected sources are rechecked daily anyway).
+
+## Place names, championships and sidebar dates (30 November 2026)
+
+Measured on the 30 November run: 0 new dates, 2 UCI calendar entries in
+`needs_manual_review`, and 10 `needs_reader_2027` items on `www.pzkol.pl`.
+
+**UCI venue is not a place name.** The UCI "venue" field is organiser free
+text: street addresses (`Stasegemsesteenweg 93`), club seats (`Siège Social`),
+people (`GILLET Jean-Louis`) or `TBC`. `core.clean_venue` keeps a venue only
+when it reads as a place name. `read_uci` no longer replaces a reviewed place
+(a place change also discards the map position); it only fills an empty one.
+New UCI editions use the cleaned venue or the linked 2026 place.
+
+**Championships per junior category.** World (`CM`) and continental (`CC`)
+championships span every category, so their competition dates are not the
+junior race days. They are entered by hand in `src/lib/uci-2027.ts` as one
+record per category (`uci-2027-81391-mj`, `uci-2027-81391-wj`). The UCI
+calendar loop counts them as `calendarChampionshipsKnown` instead of manual
+review, and `read_uci` never rewrites their dates with the envelope.
+
+**Sidebar dates are not race evidence.** pzkol.pl race pages list other
+upcoming events (`div.callendar-item`), e.g. January 2027 cyclo-cross races.
+`Page.sidebar_lines` marks that text and `has_year_dates` ignores it; the race's
+own `Data:` row is still read. Pages return to the weekly rotation after their
+next full read. The reader version is unchanged so this does not force a full
+re-read of every source.

@@ -1,5 +1,6 @@
 """Bounded, polite fetching. Never retry or circumvent access denials."""
 import ipaddress
+import re
 import socket
 import threading
 import time
@@ -15,6 +16,34 @@ UA = 'YoungPelotonSourceMonitor/2.0 (+https://www.youngpeloton.eu/)'
 
 class DeferredSource(ValueError):
     """A host has asked us to stop, or repeatedly denied access this run."""
+
+
+GONE_PATH = re.compile(r'(?i)(?:^|/)(?:login|signin|sign-in|auth|error|404|not-?found)(?:/|$|\.)')
+
+
+def _site(host):
+    host = (host or '').lower()
+    return host[4:] if host.startswith('www.') else host
+
+
+def moved_resource(original, final):
+    """A redirect that kept the same resource, so the new location can be read.
+
+    Accepted: the identical path and query on a new host (domain migration,
+    e.g. rfec.com to a regional federation on the same platform), or a new path
+    of the same depth on the same site (ignoring www). A redirect to a home
+    page, a shallower or deeper page, or a login/error page means the
+    resource is gone and stays a review item. Readers still verify identity.
+    """
+    o, f = urlsplit(original), urlsplit(final)
+    if not f.hostname or GONE_PATH.search(f.path):
+        return False
+    o_path, f_path = o.path.strip('/'), f.path.strip('/')
+    if (o_path, o.query) == (f_path, f.query):
+        return True
+    if not f_path or _site(o.hostname) != _site(f.hostname):
+        return False
+    return len(o_path.split('/')) == len(f_path.split('/'))
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -42,7 +71,7 @@ class Fetcher:
         if not addresses or any(not ipaddress.ip_address(a[4][0]).is_global for a in addresses):
             raise ValueError('Non-public address')
 
-    def get(self, url, previous):
+    def get(self, url, previous, headers=None):
         original_host = urlsplit(url).hostname
         original_resource = (urlsplit(url).path.rstrip('/'), urlsplit(url).query)
         for _ in range(5):
@@ -57,17 +86,18 @@ class Fetcher:
                     raise DeferredSource(self.blocked[host])
                 for attempt in range(3):
                     time.sleep(max(0, 1.0 - (time.monotonic() - self.last.get(host, 0))))
-                    headers = {'User-Agent': UA, 'Accept': 'text/html,application/json,application/pdf;q=0.8,*/*;q=0.5'}
+                    request_headers = {'User-Agent': UA, 'Accept': 'text/html,application/json,application/pdf;q=0.8,*/*;q=0.5',
+                                       **(headers or {})}
                     if previous.get('etag'):
-                        headers['If-None-Match'] = previous['etag']
+                        request_headers['If-None-Match'] = previous['etag']
                     if previous.get('lastModified'):
-                        headers['If-Modified-Since'] = previous['lastModified']
+                        request_headers['If-Modified-Since'] = previous['lastModified']
                     retry_delay = 2 ** attempt
                     try:
                         self.safe(url)
                         with self.lock:
                             self.requests += 1
-                        response = self.opener.open(urllib.request.Request(transport_url(url), headers=headers), timeout=25)
+                        response = self.opener.open(urllib.request.Request(transport_url(url), headers=request_headers), timeout=25)
                         try:
                             body = response.read(MAX_BYTES + 1)
                             content_type = response.headers.get_content_type()
