@@ -9,9 +9,10 @@ import re
 
 def junior_code(value):
     code = re.sub(r"\s+", ".", value.strip()).upper()
-    if re.fullmatch(r"(?:[12]\.14(?:\.0)?|MJ\.[12]\.(?:1|2|NCUP)|3\.7[45](?:\.0)?)", code):
+    # A UCI junior class may carry a Nations Cup suffix ("WJ.1.1 NCUP").
+    if re.fullmatch(r"(?:[12]\.14(?:\.0)?|MJ\.[12]\.(?:1|2|NCUP)(?:\.NCUP)?|3\.7[45](?:\.0)?)", code):
         sex = "U19M"
-    elif re.fullmatch(r"(?:[12]\.21(?:\.0)?|WJ\.[12]\.(?:1|2|NCUP))", code):
+    elif re.fullmatch(r"(?:[12]\.21(?:\.0)?|WJ\.[12]\.(?:1|2|NCUP)(?:\.NCUP)?)", code):
         sex = "U19W"
     else:
         return None
@@ -51,9 +52,25 @@ NON_JUNIOR_CODES = {
 }
 
 
+# UCI classes the FFC calendar uses for international events (checked on
+# competitions.ffc.fr 2027 event pages, 2026-12-10). HIS/UPT are used only for
+# men's WorldTour races (Tour de France, Paris-Nice, Paris-Roubaix, Bretagne
+# Classic, Tour Auvergne-Rhone-Alpes); MU is the men's U23 class. WU and any
+# other unlisted class stay in review.
+UCI_NON_JUNIOR = (
+    (r"(?:HIS|UPT)\.[12]\.0", "UCI WorldTour (Men Elite)"),
+    (r"ME\.[12]\.(?:PRO|1|2|UWT|WT)", "UCI Men Elite"),
+    (r"WE\.[12]\.(?:PRO|1|2|WWT|WT)", "UCI Women Elite"),
+    (r"MU\.[12]\.(?:1|2|NCUP)(?:\.NCUP)?", "UCI Men U23"),
+)
+
+
 def non_junior_code(value):
     """Label of an explicit non-U19 FFC road code, else None ('3.54.0' == '3.54')."""
     code = re.sub(r"\s+", ".", value.strip()).upper()
+    for pattern, label in UCI_NON_JUNIOR:
+        if re.fullmatch(pattern, code):
+            return label
     if code not in NON_JUNIOR_CODES and code.endswith(".0"):
         code = code[:-2]
     return NON_JUNIOR_CODES.get(code)

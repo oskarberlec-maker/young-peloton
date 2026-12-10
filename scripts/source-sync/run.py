@@ -32,7 +32,7 @@ from scheduling import (had_2027_evidence, is_cold, cold_due, parked_hosts, choo
                         update_host_blocks, update_failure_streak, failing_weekly, failing_due, GONE_AFTER_DAYS)
 
 ROOT = Path(__file__).resolve().parents[2]
-READER_VERSION = 10
+READER_VERSION = 11
 MAX_DISCOVERED_PER_RUN = 200
 DECISIONS = Path(__file__).resolve().parent / 'data' / 'review-decisions.json'
 

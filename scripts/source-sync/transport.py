@@ -7,7 +7,7 @@ import time
 import urllib.error
 import urllib.request
 from email.utils import parsedate_to_datetime
-from urllib.parse import urlsplit, urljoin
+from urllib.parse import parse_qsl, urlsplit, urljoin
 from core import canonical, transport_url
 
 MAX_BYTES = 8 * 1024 * 1024
@@ -44,6 +44,12 @@ def moved_resource(original, final):
     if not f_path or _site(o.hostname) != _site(f.hostname):
         return False
     if len(o_path.split('/')) == len(f_path.split('/')):
+        return True
+    # A query ID becoming the last path segment of the same page
+    # (/takvim/?organization_detail=133 -> /takvim/133/).
+    params = parse_qsl(o.query)
+    if (len(params) == 1 and params[0][1] and not f.query
+            and f_path == '/'.join(filter(None, (o_path, params[0][1])))):
         return True
     # A CMS moving its pages under a new prefix keeps the page's own slug.
     slug = o_path.rsplit('/', 1)[-1]

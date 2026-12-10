@@ -43,17 +43,22 @@ def calendar_entries(page, url):
     return entries
 
 
-def _event_header(page, url):
-    """Prove one road event header, metropolitan location, season and ID."""
+def _event_header(page, url, metropolitan=True):
+    """Prove one road event header, metropolitan location, season and ID.
+
+    Headings keep the page's own spacing ("PRIX X -  U 17") while text lines
+    are whitespace-collapsed, so both are compared collapsed.
+    """
     eid = event_id(url)
     if not eid or page.after('Saison') != '2027' or page.after("N° d'épreuve") != eid:
         return None
     if any(len(page.values(label)) != 1 for label in ('Saison', "N° d'épreuve", 'Code épreuve', 'Durée')):
         return None
     code = page.after('Code épreuve') or ''
-    headers = [(i, name) for i, name in enumerate(page.lines) if name in page.headings
+    headings = {' '.join(h.split()) for h in page.headings}
+    headers = [(i, name) for i, name in enumerate(page.lines) if name in headings
                and i >= 2 and page.lines[i-2] == 'Route' and i+1 < len(page.lines)
-               and normalized(page.lines[i+1]) in DEPARTMENTS]
+               and (normalized(page.lines[i+1]) in DEPARTMENTS if metropolitan else 2 <= len(page.lines[i+1]) <= 80)]
     if len(headers) != 1:
         return None
     i, name = headers[0]
@@ -68,18 +73,16 @@ def non_junior_detail(page, url):
 
     This is a reporting exclusion, never permission to modify a published race.
     """
-    header = _event_header(page, url)
+    # The location only decides scope for a new race; an excluded event may be
+    # overseas (Tour de la Martinique, Tour de la Guadeloupe).
+    header = _event_header(page, url, metropolitan=False)
     if not header:
         return None
     eid, code, i, name = header
-    if re.fullmatch(r'ME\.[12]\.(?:PRO|Pro|1|2|UWT)', code):
-        reason = 'Official event code identifies a Men Elite UCI class, not a junior class'
-    elif re.fullmatch(r'WE\.[12]\.(?:PRO|Pro|1|2|WWT)', code):
-        reason = 'Official event code identifies a Women Elite UCI class, not a junior class'
-    elif non_junior_code(code):
-        reason = f'Official FFC event code {code} ({non_junior_code(code)}) is not a U19 class'
-    else:
+    if not non_junior_code(code):
         return None
+    reason = f'Official FFC event code {code} ({non_junior_code(code)}) is not a U19 class'
+
     category_text = ' '.join([name, *(page.after(k) or '' for k in ('Catégorie', 'Catégories'))])
     if re.search(r'\b(u19|junior\w*)\b', normalized(category_text)):
         return None
@@ -155,5 +158,8 @@ def detail(page, url, now):
     fields = {k: observed['fields'][k] for k in ('date', 'enddate')}
     if not all(value.startswith('2027-') for value in fields.values()):
         return None
+    # A one-day class over several official days ("WJ.1.1 NCUP", 2 jours).
+    if kind != 'Stage race' and fields['enddate'] != fields['date']:
+        base['type'] = 'Stage race'
     validate(fields, base)
     return {**edition(base, fields, url, now), 'officialEventId': 'FR-FFC-' + eid}
