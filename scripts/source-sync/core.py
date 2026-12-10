@@ -19,6 +19,11 @@ def canonical(url):
     p = urlsplit(url)
     if p.scheme not in ('http', 'https') or not p.hostname or p.username or p.password:
         raise ValueError('Not a public HTTP source URL')
+    if (p.hostname or '').lower() == 'prijavim.se' and p.path.rstrip('/') == '/common/languages':
+        # The language switcher only sets a cookie and redirects to its `page`.
+        page = parse_qs(p.query).get('page', [''])[0]
+        if page.startswith('/') and not page.startswith('//'):
+            return canonical(urlunsplit((p.scheme, p.netloc, page, '', '')))
     return urlunsplit((p.scheme, p.netloc, p.path or '/', p.query, ''))
 
 

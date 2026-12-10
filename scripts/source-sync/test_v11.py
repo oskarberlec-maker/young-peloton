@@ -155,7 +155,8 @@ class Pipeline(unittest.TestCase):
         report, state = self.scan({PARENT: '', home: EMPTY}, seeds=[old], redirects={old: home})
         items = [item for item in report['review'] if item.get('sourceUrl') == old]
         self.assertEqual(len(items), 1)
-        self.assertIn('redirected', items[0]['reasons'])
+        self.assertIn('gone_redirect', items[0]['reasons'])
+        self.assertTrue(state['sources'][old]['goneRedirect'])
         self.assertNotIn('movedTo', state['sources'][old])
         self.assertEqual(report['movedSources'], 0)
 

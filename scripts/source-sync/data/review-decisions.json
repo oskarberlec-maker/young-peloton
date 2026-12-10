@@ -1,0 +1,9 @@
+[
+  {
+    "sourceUrl": "https://competitions.ffc.fr/calendrier/competition/2027/4329440001/penn-ar-bed-bro-an-hirwazh/",
+    "category": "date_conflict",
+    "evidence": ["2027-04-17/2027-04-18", "2027-04-24/2027-04-25"],
+    "decision": "FFC lists 17-18 April, the UCI calendar 24-25 April: keep the UCI dates.",
+    "decidedAt": "2026-11-30"
+  }
+]

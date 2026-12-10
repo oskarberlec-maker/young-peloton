@@ -200,9 +200,27 @@ class Matching(unittest.TestCase):
         self.assertEqual(out['stats']['FCI']['outsideDateWindow'], 1)
 
     def test_two_known_races_are_a_review_item(self):
-        out = run_plan([entry('COPPA X', '2027-03-01')], [race('IT-1', 'COPPA X', '2026-03-01'), race('IT-2', '5° COPPA X', '2026-03-02')])
+        out = run_plan([entry('COPPA X', '2027-03-01')], [race('IT-1', 'COPPA X', '2026-03-01'), race('IT-2', '5° COPPA X', '2026-03-08')])
         self.assertEqual(out['newEditions'], [])
         self.assertEqual(out['review'][0]['category'], 'identity_conflict')
+
+    def test_days_of_one_event_listed_separately_make_one_edition(self):
+        # FCI lists both days of a two-day women's junior race under separate IDs, in 2026 and 2027.
+        known = [race('IT-1', '5° GIRO X DONNE JUNIORES', '2026-09-08', sex='Ž'), race('IT-2', '5° GIRO X DONNE JUNIORES', '2026-09-09', sex='Ž')]
+        days = [entry('6° GIRO X DONNE JUNIORES', '2027-09-07', sexes=('U19W',), eid='1'),
+                entry('6° GIRO X DONNE JUNIORES', '2027-09-08', sexes=('U19W',), eid='2')]
+        out = run_plan(days, known)
+        self.assertEqual(out['review'], [])
+        self.assertEqual(len(out['newEditions']), 1)
+        added = out['newEditions'][0]['newEdition']
+        self.assertEqual((added['date'], added['enddate'], added['source2026Id']), ('2027-09-07', '2027-09-08', 'IT-1'))
+
+    def test_daily_entries_of_a_stored_stage_race_are_not_a_date_conflict(self):
+        stored = race('confirmed-2027-' + 'b' * 20, 'VUELTA X JUNIOR', '2027-02-13', sex='U19M', enddate='2027-02-14')
+        days = [entry('VUELTA X JUNIOR', '2027-02-13', eid='1'), entry('VUELTA X JUNIOR', '2027-02-14', eid='2')]
+        out = run_plan(days, [stored])
+        self.assertEqual(out['proposed'], [])
+        self.assertEqual([v['fields'] for v in out['verified']], [{'date': '2027-02-13', 'enddate': '2027-02-14'}])
 
     def test_existing_edition_is_verified_and_a_national_date_change_proposed(self):
         races = [race('IT-1', 'COPPA X', '2026-03-01'), race('confirmed-2027-' + 'a' * 20, 'COPPA X', '2027-03-07', sex='M')]

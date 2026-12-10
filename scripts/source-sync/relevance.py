@@ -120,12 +120,17 @@ def protected(url, entry, record, race_dates, discovered, seeds):
                 or (record.get('pdfEvidence') or {}).get('has2027'))
 
 
-def prune(registry, previous_sources, race_dates, discovered=(), seeds=()):
-    """Remove irrelevant sources from the registry in place; return counts and samples."""
+def prune(registry, previous_sources, race_dates, discovered=(), seeds=(), gone=()):
+    """Remove irrelevant sources from the registry in place; return counts and samples.
+
+    `gone` holds sources that failed permanently on several consecutive checks
+    (404/410, unknown domain, redirect to a home or error page).
+    """
     from collections import Counter, defaultdict
     reasons, hosts, samples = Counter(), defaultdict(Counter), defaultdict(list)
+    gone = set(gone)
     for url in list(registry):
-        reason = irrelevant_reason(url)
+        reason = irrelevant_reason(url) or ('gone' if url in gone else None)
         if not reason or protected(url, registry[url], previous_sources.get(url), race_dates,
                                    set(discovered), set(seeds)):
             continue

@@ -43,7 +43,26 @@ def moved_resource(original, final):
         return True
     if not f_path or _site(o.hostname) != _site(f.hostname):
         return False
-    return len(o_path.split('/')) == len(f_path.split('/'))
+    if len(o_path.split('/')) == len(f_path.split('/')):
+        return True
+    # A CMS moving its pages under a new prefix keeps the page's own slug.
+    slug = o_path.rsplit('/', 1)[-1]
+    return len(slug) >= 12 and '-' in slug and f_path.rsplit('/', 1)[-1] == slug
+
+
+def gone_redirect(original, final):
+    """A redirect that replaced the page with a home, landing, login or error page.
+
+    Such a source no longer exists; it is not a moved page whose new address a
+    person could store.
+    """
+    if moved_resource(original, final):
+        return False
+    o, f = urlsplit(original), urlsplit(final)
+    o_path, f_path = o.path.strip('/'), f.path.strip('/')
+    if not f_path or GONE_PATH.search(f.path):
+        return True
+    return len(f_path.split('/')) < len(o_path.split('/')) and not f.query
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
