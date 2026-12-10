@@ -8,7 +8,7 @@ import { RaceMonthCalendar } from '@/components/RaceMonthCalendar';
 import { MultiRaceFilter } from '@/components/MultiRaceFilter';
 import { SiteHeader, type CalendarView } from '@/components/SiteHeader';
 import { getRaceLevel, LEVEL_OPTIONS, type RaceLevel } from '@/lib/race-level';
-import { englishCategory, englishRaceType, englishConfirmation, englishRaceNote } from '@/lib/u19-english';
+import { categoryIncludes, englishCategory, englishRaceType, englishConfirmation, englishRaceNote } from '@/lib/u19-english';
 import { countryLabel, loadU19Races, niceDate, visibleRace, type RaceManifest, type U19Race } from '@/lib/u19-data';
 import { UCI_2027_RACES } from '@/lib/uci-2027';
 import { Button } from '@/components/ui/button';
@@ -404,7 +404,7 @@ function applyFilters(races: U19Race[], f: Filters, saved: string[]) {
     if (f.upcoming && (r.enddate || r.date) < today) return false;
     if (f.countries.length && !f.countries.includes(r.countryCode)) return false;
     if (f.months.length && !f.months.some(m => raceOverlaps(r, `${f.year}-${m.padStart(2, '0')}-01`, new Date(Date.UTC(f.year, Number(m), 0)).toISOString().slice(0, 10)))) return false;
-    if (f.categories.length && !f.categories.some(c => c === 'men' ? r.sex.includes('M') : r.sex.includes('Ž') || /women|female/i.test(r.sex))) return false;
+    if (f.categories.length && !f.categories.some(c => categoryIncludes(r.sex, c === 'men' ? 'men' : 'women'))) return false;
     if (f.statuses.length && !f.statuses.includes(r.bucket)) return false;
     if (f.states.length && !f.states.includes(r.state)) return false;
     if (f.types.length && !f.types.some(t => raceTypeLabel(r).includes(t))) return false;
