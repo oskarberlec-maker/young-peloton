@@ -45,8 +45,9 @@ class Reporting(unittest.TestCase):
     def test_real_elite_codes_and_unknown_code(self):
         for key in ('faun', 'faun-ardeche'):
             self.assertEqual(non_junior_detail(Page(BODIES[key]), URLS[key])['code'], 'ME.1.PRO')
-        # Paris-Nice is NOT excluded by its famous name: HIS.2.0 is unsupported.
-        self.assertIsNone(non_junior_detail(Page(BODIES['paris-nice']), URLS['paris-nice']))
+        # Paris-Nice is excluded by its UCI class, never by its famous name.
+        self.assertIn('UCI WorldTour', non_junior_detail(Page(BODIES['paris-nice']), URLS['paris-nice'])['reason'])
+        self.assertIsNone(non_junior_detail(Page(BODIES['paris-nice'].replace('HIS.2.0', '1.52.0')), URLS['paris-nice']))
         for body in (BODIES['faun'].replace('ME.1.PRO', 'MJ.1.1'),
                      BODIES['faun'].replace('Faun Drome Classic', 'Faun Drome Classic U19'),
                      BODIES['faun'] + '<p>Catégorie</p><p>Elite et Juniors</p>',
@@ -63,7 +64,9 @@ class Reporting(unittest.TestCase):
         cards = ''.join(f'<a class="organisation-titre" href="{url}"><div class="organisation-titre-discipline">Route</div>'
                         f'<div class="organisation-titre-jours">{dates[key]}</div><div class="organisation-titre-libelle">{names[key]}</div></a>'
                         for key, url in URLS.items())
-        bodies = {PARENT:cards, **{url:BODIES[key] for key,url in URLS.items()}}
+        # Paris-Nice stands for an event whose code names no category.
+        bodies = {PARENT:cards, **{url:BODIES[key] for key,url in URLS.items()},
+                  URLS['paris-nice']:BODIES['paris-nice'].replace('HIS.2.0', '1.52.0')}
         cached, failed = False, False
         calls = []
         def get(fetcher, url, prev):

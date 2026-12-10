@@ -44,7 +44,7 @@ class NonJuniorCodes(unittest.TestCase):
                      '3.45', '3.46', '3.52', '3.52.1', '3.63', '3.64', '3.72', '3.73', '3.74', '3.75', '3.84',
                      '3.85', '3.92', '3.93', '3.97', '3.98',
                      '1.38', '1.39', '1.40.1', '1.46', '1.49', '1.52', '1.99', '3.59', '3.87', '3.890',
-                     'MJ.1.1', 'HIS.2.0'):
+                     'MJ.1.1', 'WU.1.1'):
             self.assertIsNone(non_junior_code(code), code)
             self.assertIsNone(non_junior_code(code + '.0'), code)
         self.assertFalse([code for code in NON_JUNIOR_CODES if junior_code(code)])
@@ -133,7 +133,7 @@ class Pipeline(unittest.TestCase):
             f'<div class="organisation-titre-jours">{dates}</div><div class="organisation-titre-libelle">{name}</div></a>'
             for key, name, dates in (('faun', 'Faun Drome Classic', 'Le 28/02/2027'),
                                      ('paris-nice', 'Paris-Nice', 'Du 07/03/2027 au 14/03/2027')))
-        report, _ = self.scan({PARENT: cards, URLS['faun']: ELITE, URLS['paris-nice']: BODIES['paris-nice']})
+        report, _ = self.scan({PARENT: cards, URLS['faun']: ELITE, URLS['paris-nice']: BODIES['paris-nice'].replace('HIS.2.0', '1.52.0')})
         items = [item for item in report['review'] if item.get('sourceUrl') == URLS['paris-nice']]
         self.assertEqual([item['category'] for item in items], ['eligibility_unverified'])
         self.assertEqual(report['reviewCategories'].get('needs_reader_2027', 0), 0)

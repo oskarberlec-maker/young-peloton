@@ -815,6 +815,13 @@ def plan(results, races, now, edition):
                         validate(fields, {'date': f'{YEAR}-01-01', 'enddate': f'{YEAR}-01-01'})
                     except ValueError:
                         continue
+                    uci_end = target.get('enddate') or target['date']
+                    if (target['id'].startswith('uci-') and (fields['date'], fields['enddate']) != (target['date'], uci_end)
+                            and target['date'] <= fields['date'] and fields['enddate'] <= uci_end):
+                        # A national calendar listing only part of a UCI stage race
+                        # (KNWU gives the first day) agrees with the UCI dates;
+                        # it is not evidence of different dates.
+                        continue
                     out['verified'].append({'raceId': target['id'], 'fields': fields, 'sourceUrl': entry['sourceUrl']})
                     if (target['date'], target['enddate']) != (fields['date'], fields['enddate']) and not target['id'].startswith('uci-'):
                         out['proposed'].append({'raceId': target['id'], 'fields': fields, 'sourceUrl': entry['sourceUrl'],
