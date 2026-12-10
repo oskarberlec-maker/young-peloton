@@ -16,7 +16,7 @@ from confirmations import dates_only, edition, identity, CALENDAR
 from uci_discovery import calendar_entries, matching_2026_edition, confirmed_uci_detail, edition_from_uci_calendar
 from core import canonical, Page, normalized
 from catalogue import linked_source_catalogue, excel_result_sources
-from transport import Fetcher, DeferredSource, moved_resource
+from transport import Fetcher, DeferredSource, moved_resource, gone_redirect
 from discovery import edition_links
 from federation_calendar import calendar_seeds, FFCCalendar, calendar_links, has_2027_dates, has_year_dates, calendar_date_evidence, ffc_calendar_empty
 from pdf_evidence import pdf_evidence
@@ -24,15 +24,17 @@ from conflicts import reconcile
 from ffc_discovery import calendar_entries as ffc_entries, detail as ffc_detail, non_junior_detail
 from confirmations import edition as new_edition
 from national_calendars import read_calendars, fetch_details, plan as national_plan
-from relevance import prune
+from relevance import prune, protected
 
-from reporting import review_category, coverage, review_reasons, review_issue, legacy_review_reasons, host_summaries
+from reporting import (review_category, coverage, review_reasons, review_issue, legacy_review_reasons, host_summaries,
+                       apply_decisions, review_delta)
 from scheduling import (had_2027_evidence, is_cold, cold_due, parked_hosts, choose_probes,
-                        update_host_blocks)
+                        update_host_blocks, update_failure_streak, failing_weekly, failing_due, GONE_AFTER_DAYS)
 
 ROOT = Path(__file__).resolve().parents[2]
 READER_VERSION = 9
 MAX_DISCOVERED_PER_RUN = 200
+DECISIONS = Path(__file__).resolve().parent / 'data' / 'review-decisions.json'
 
 
 def read_json(path, default):
@@ -60,6 +62,7 @@ def run(args):
     old_overlay = read_json(out / 'overrides.json', {'schemaVersion': 1, 'races': {}})
     overlay = json.loads(json.dumps(old_overlay))
     history = read_json(out / 'history.json', {'changes': []})
+    previous_review = read_json(out / 'report.json', {}).get('review', [])
     races = load_races()
     confirmed = overlay.setdefault('confirmed2027', {})
     races += [r for rid, r in confirmed.items() if rid not in {x['id'] for x in races}]
@@ -148,8 +151,9 @@ def run(args):
     # Result lists, documents, timing/social pages and past-season event records
     # can never confirm a 2027 date; their next editions come from national calendars.
     seeds = set(federation_seeds) | {'https://swecyclingonline.se/'}
-    cleanup = prune(registry, previous.get('sources', {}), {rid: race['date'] for rid, race in by_id.items()},
-                    discovery_registry, seeds)
+    gone_sources = dict(previous.get('goneSources', {}))
+    race_dates = {rid: race['date'] for rid, race in by_id.items()}
+    cleanup = prune(registry, previous.get('sources', {}), race_dates, discovery_registry, seeds, gone_sources)
     print(json.dumps({'sourceCleanup': {k: v for k, v in cleanup.items() if k != 'samples'}}), flush=True)
     priority = [u for u in registry if re.search(r'(?<!\d)2027(?!\d)', u) or any(by_id.get(i, {}).get('date', '').startswith('2027-') for i in registry[u]['races'])]
     # Sources that can affect 2027 data run daily. Sources whose last full read
@@ -172,6 +176,10 @@ def run(args):
         elif (tiered and u not in always_daily and is_cold(previous_sources.get(u), READER_VERSION)
               and not cold_due(u, previous_sources[u], today)):
             skipped[u] = 'notDueToday'
+        elif (tiered and u not in always_daily and failing_weekly(previous_sources.get(u))
+              and not failing_due(u, previous_sources[u], today)):
+            # Failed on several consecutive days: retried weekly, reported once.
+            skipped[u] = 'failingWeekly'
     # Interleave hosts so thousands of one federation's pages don't block all workers.
     from collections import defaultdict, deque
     groups = defaultdict(deque)
@@ -251,6 +259,7 @@ def run(args):
                     raise ValueError('304 without a prior successful baseline')
                 record.update(status='ok', lastCheckedAt=now, httpStatus=304, changed=False, notModified=True)
                 record.pop('error', None)
+                record.pop('goneRedirect', None)
                 # Cached evidence must be compared again after a previously blocked conflict.
                 updates = []
                 for rid, observed in prev.get('observations', {}).items():
@@ -277,6 +286,11 @@ def run(args):
                 record['movedTo'] = read_url
             else:
                 record.pop('movedTo', None)
+            gone = unread_redirect and gone_redirect(url, result.get('finalUrl', url))
+            if gone:
+                record['goneRedirect'] = True
+            else:
+                record.pop('goneRedirect', None)
             body = result.pop('body')
             raw_hash = hashlib.sha256(body).hexdigest()
             decoded = body.decode('utf-8', errors='replace')
@@ -367,7 +381,7 @@ def run(args):
             # is not a review item. Lost validated 2027 evidence always is.
             reasons = [] if calendar_read else review_reasons(
                 target_year=target_year, supported=bool(supported), parse_errors=bool(parse_errors),
-                redirected=unread_redirect, had_2027=had_target_evidence)
+                redirected=unread_redirect, had_2027=had_target_evidence, gone=gone)
             known_edition = any(by_id.get(rid, {}).get('date', '').startswith('2027-') for rid in registry[url]['races'])
             if record.get('ffcNonJunior') and not (known_edition or supported or parse_errors or had_target_evidence or prev.get('ffcDetail')):
                 reasons = []
@@ -381,6 +395,7 @@ def run(args):
             if url.startswith('https://www.uci.org/competition-details/2027/ROA/'):
                 uci_responses[url] = e
             # A fetch failure is never an event cancellation or a deletion.
+            record.pop('goneRedirect', None)
             record.update(status='deferred' if isinstance(e, DeferredSource) else 'error', error=str(e)[:250],
                           httpStatus=getattr(e, 'code', None), changed=False, notModified=False)
             return url, record, [], {'sourceUrl': url, 'reason': record['error'], 'deferred': isinstance(e, DeferredSource)}, []
@@ -390,6 +405,7 @@ def run(args):
 
     def collect(results):
         for url, record, updates, issue, candidates in results:
+            update_failure_streak(record, previous_sources.get(url, {}), today)
             state['sources'][url] = record
             counts['attempted'] += 1
             counts['successful' if record['status'] == 'ok' else 'deferred' if record['status'] == 'deferred' else 'errors'] += 1
@@ -436,6 +452,15 @@ def run(args):
             counts['promotedFromRotation'] = len(promoted)
             counts['notDueToday'] -= len(promoted)
             collect(pool.map(check, children + sorted(promoted - set(children))))
+
+    # Sources gone on several consecutive checks leave monitoring from the next
+    # run; prune() keeps those that can still matter for 2027 (they stay in review).
+    for url, rec in state['sources'].items():
+        if rec.get('lastAttemptAt') == now and rec.get('goneDays', 0) >= GONE_AFTER_DAYS and url not in gone_sources:
+            gone_sources[url] = {'since': rec.get('failingSince'),
+                                 'reason': 'redirects to a home or error page' if rec.get('goneRedirect')
+                                 else str(rec.get('error') or '')[:120]}
+    state['goneSources'] = gone_sources
 
     # All calendar/detail requests share the registry and bounded discovery pool.
     # On 304 the validated fields and calendar identities remain available; only
@@ -518,6 +543,7 @@ def run(args):
         new_editions.append({'newEdition': entry, 'sourceUrl': url, 'adapter': 'ffc-calendar-and-detail-v1'})
 
     calendar_verified = []
+    championships_verified = set()
     if not fixtures and not args.limit:
         try:
             response = fetcher.get(CALENDAR, {})
@@ -527,9 +553,19 @@ def run(args):
             counts['calendarNewCandidates2027'] = 0
             for candidate in candidates:
                 rid = candidate['id']
-                if rid not in by_id and any(known.startswith(rid + '-') for known in by_id):
+                members = [race for known, race in by_id.items() if rid not in by_id and known.startswith(rid + '-')]
+                if members:
                     # A championship already entered per junior category (e.g. uci-2027-81391-mj).
+                    # Its junior race days must stay inside the championship dates.
                     counts['calendarChampionshipsKnown'] = counts.get('calendarChampionshipsKnown', 0) + 1
+                    if all(candidate['date'] <= race['date'] and race['enddate'] <= candidate['enddate'] for race in members):
+                        championships_verified.add(candidate['sourceUrl'])
+                    else:
+                        review.append({'sourceUrl': candidate['sourceUrl'], 'raceId': members[0]['id'], 'category': 'date_conflict',
+                                       'reason': f"UCI calendar now dates this championship {candidate['date']} to {candidate['enddate']}, "
+                                                 'outside the stored junior race dates; existing dates retained',
+                                       'evidence': [{'sourceUrl': candidate['sourceUrl'],
+                                                     'fields': {'date': candidate['date'], 'enddate': candidate['enddate']}}]})
                     continue
                 if rid not in by_id:
                     counts['calendarNewCandidates2027'] += 1
@@ -586,6 +622,13 @@ def run(args):
                     review.append({'sourceUrl': candidate['sourceUrl'], 'reason': str(e)[:250],
                                    'raceId': rid})
             counts['calendarChecked'] = True
+            # The championship detail page has no per-category reader; the calendar check above verifies it.
+            review[:] = [item for item in review if not (item.get('sourceUrl') in championships_verified
+                                                         and item.get('category') == 'needs_reader_2027')]
+            for url in championships_verified:
+                rec = state['sources'].get(url)
+                if rec and rec.get('lastCheckedAt') == now:
+                    rec.update(needsReview=False, reviewReasons=[], supportedRecords=max(1, rec.get('supportedRecords', 0)))
         except Exception as e:
             counts['calendarChecked'] = False
             review.append({'sourceUrl': CALENDAR, 'reason': str(e)[:250]})
@@ -609,9 +652,18 @@ def run(args):
             new_editions.extend(national['newEditions'])
             national_unmatched = national['unmatched']
             counts['nationalCalendars'] = national['stats']
-            state['nationalCalendars'] = {name: {'lastCheckedAt': now, 'pages': result['pages'],
-                                                 'entries': len(result['entries']), 'pageErrors': len(result['errors'])}
-                                          for name, result in calendars.items()}
+            previous_calendars = state['nationalCalendars']
+            state['nationalCalendars'] = {}
+            for name, result in calendars.items():
+                junior = [e for e in result['entries'] if e['road'] and e['sexes'] and not e.get('cancelled')]
+                pending = sorted({str(e['eventId']) for e in junior if e.get('pending')})
+                listed = {str(e['eventId']) for e in junior if not e.get('pending')}
+                # Entries awaiting federation approval (KNWU) that are now approved.
+                approved = sorted(set(previous_calendars.get(name, {}).get('pendingEventIds', [])) & listed)
+                counts['nationalCalendars'].setdefault(name, {})['approvedSinceLastRun'] = len(approved)
+                state['nationalCalendars'][name] = {'lastCheckedAt': now, 'pages': result['pages'],
+                                                    'entries': len(result['entries']), 'pageErrors': len(result['errors']),
+                                                    'pendingEventIds': pending}
 
     verified = [
         {'raceId': observed.get('targetRaceId', rid), 'fields': observed['fields'], 'sourceUrl': url}
@@ -718,6 +770,36 @@ def run(args):
     # and genuine identity/date conflicts. Large source lists must be
     # understandable without downloading thousands of individual rows.
     from collections import Counter
+    for item in review:
+        item['category'] = review_category(item)
+    # Sources failing on several consecutive checks are retried weekly and listed
+    # once in persistentFailures instead of every day in the review list.
+    persistent, kept = [], []
+    for item in review:
+        url = item.get('sourceUrl', '')
+        rec = state['sources'].get(url)
+        if (rec and failing_weekly(rec) and not item.get('deferred')
+                and not protected(url, registry.get(url, {}), rec, race_dates, state['discoveredSources'], seeds)):
+            persistent.append({'sourceUrl': url, 'category': item['category'], 'reason': item.get('reason', ''),
+                               'failingSince': rec.get('failingSince'), 'failedChecks': rec.get('failureDays'),
+                               'removedAfterThisRun': url in gone_sources})
+        else:
+            kept.append(item)
+    for url, why in skipped.items():
+        if why == 'failingWeekly':
+            rec = previous_sources.get(url, {})
+            persistent.append({'sourceUrl': url, 'category': 'not_checked_today', 'reason': str(rec.get('error') or ''),
+                               'failingSince': rec.get('failingSince'), 'failedChecks': rec.get('failureDays'),
+                               'removedAfterThisRun': False})
+    review, acknowledged = apply_decisions(kept, read_json(DECISIONS, []))
+    counts['persistentFailures'] = sorted(persistent, key=lambda item: item['sourceUrl'])
+    counts['failingWeeklySources'] = sum(why == 'failingWeekly' for why in skipped.values())
+    counts['goneSources'] = len(gone_sources)
+    counts['acknowledgedReview'] = acknowledged
+    new_items, resolved = review_delta(review, previous_review)
+    counts['newReviewItems'] = [{k: item[k] for k in ('sourceUrl', 'category', 'reason') if k in item} for item in new_items[:50]]
+    counts['newReviewItemCount'] = len(new_items)
+    counts['resolvedSinceLastRun'] = resolved
     category_counts = Counter()
     hosts = Counter()
     host_errors = Counter()
@@ -777,7 +859,11 @@ def run(args):
     print(json.dumps(status | {'review': len(review)}, ensure_ascii=False), flush=True)
     if os.environ.get('GITHUB_STEP_SUMMARY'):
         with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as f:
-            f.write('## Daily source check\n\n' + '\n'.join(f'- {k}: {v}' for k,v in counts.items()) + '\n\nUnsupported or failed sources preserve existing race data. Full details: status.json artifact.\n')
+            from notify import build_digest
+            digest, _ = build_digest(report, history)
+            f.write('## Daily source check\n\n' + digest + '\n' +
+                    '\n'.join(f'- {k}: {v}' for k, v in counts.items() if not isinstance(v, (list, dict))) +
+                    '\n\nUnsupported or failed sources preserve existing race data. Full details: report.json artifact.\n')
 
 
 if __name__ == '__main__':

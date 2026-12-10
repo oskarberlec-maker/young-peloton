@@ -81,6 +81,13 @@ def publish():
     else:
         api('/git/refs', {'ref': 'refs/heads/' + BRANCH, 'sha': commit['sha']})
     print('Published source snapshot ' + commit['sha'])
+    try:
+        from notify import build_digest, post
+        text, noteworthy = build_digest(json.loads((OUT / 'report.json').read_text()),
+                                        json.loads((OUT / 'history.json').read_text()))
+        print(post(api, text) if noteworthy else 'Nothing new to notify')
+    except Exception as e:  # a notification never fails a publication
+        print('Digest not posted: ' + str(e)[:200])
 
 
 if __name__ == '__main__':

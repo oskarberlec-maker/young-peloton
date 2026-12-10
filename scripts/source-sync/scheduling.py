@@ -109,3 +109,61 @@ def update_host_blocks(blocks, attempted, run_blocked, probed, today, now):
         if block.get('days', 0) >= HOST_PARK_AFTER_DAYS and 'lastProbeAt' not in block:
             block['lastProbeAt'] = now
     return result
+
+
+# A source failing on this many consecutive checks moves to a weekly retry and
+# out of the daily review list; a source that is gone for this many checks is
+# no longer monitored at all (unless it can still matter for 2027).
+FAILING_WEEKLY_AFTER_DAYS = 3
+GONE_AFTER_DAYS = 3
+_UNKNOWN_HOST = ('Name or service not known', 'nodename nor servname', 'No address associated',
+                 'getaddrinfo failed', '[Errno -2]', '[Errno -5]', '[Errno 11001]')
+
+
+def permanent_failure(record):
+    """404/410, a domain that no longer resolves, or a redirect to a home/error page."""
+    if record.get('goneRedirect'):
+        return True
+    if record.get('status') != 'error':
+        return False
+    if record.get('httpStatus') in (404, 410):
+        return True
+    error = str(record.get('error') or '')
+    return any(marker in error for marker in _UNKNOWN_HOST)
+
+
+def update_failure_streak(record, previous, today):
+    """Count consecutive checks (one per calendar day) on which a source failed.
+
+    A host-level deferral is not the source's failure and leaves the streak as it was.
+    """
+    if record.get('status') == 'deferred':
+        return
+    if record.get('status') != 'error' and not record.get('goneRedirect'):
+        for key in ('failureDays', 'failingSince', 'lastFailureDay', 'goneDays'):
+            record.pop(key, None)
+        return
+    day = today.isoformat()
+    step = 0 if previous.get('lastFailureDay') == day else 1
+    record['failingSince'] = previous.get('failingSince') or day
+    record['failureDays'] = previous.get('failureDays', 0) + step
+    if permanent_failure(record):
+        record['goneDays'] = previous.get('goneDays', 0) + step
+    else:
+        record.pop('goneDays', None)
+    record['lastFailureDay'] = day
+
+
+def failing_weekly(record):
+    return bool(record) and record.get('failureDays', 0) >= FAILING_WEEKLY_AFTER_DAYS
+
+
+def failing_due(url, record, today, interval=COLD_INTERVAL_DAYS):
+    """Weekly retry of a persistently failing source, counted from its last attempt."""
+    if today.toordinal() % interval == rotation_slot(url, interval):
+        return True
+    try:
+        last = dt.date.fromisoformat(str(record.get('lastAttemptAt', ''))[:10])
+    except ValueError:
+        return True
+    return (today - last).days >= interval

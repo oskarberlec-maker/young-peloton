@@ -485,6 +485,42 @@ def index_races(races):
     return index
 
 
+def merge_day_entries(country, entries):
+    """One event listed once per day ("… DIA 1", "… DIA 2", or one name on
+    consecutive days) becomes one entry spanning all its days.
+
+    Otherwise each day is compared with the stored multi-day race on its own
+    and reported as a date conflict.
+    """
+    groups = defaultdict(list)
+    for entry in entries:
+        key = (race_key(country, DAY_SUFFIX.sub('', entry['name'])), frozenset(entry['sexes']), entry['road'],
+               bool(entry.get('cancelled')), bool(entry.get('pending')), bool(entry.get('uci')))
+        groups[key].append(entry)
+    merged = []
+    for items in groups.values():
+        items = sorted(items, key=lambda e: e['date'])
+        numbered = all(DAY_SUFFIX.search(e['name']) for e in items) or len({normalized(e['name']) for e in items}) == 1
+        consecutive = all(_days(b['date'], a['enddate'] or a['date']) in (0, 1) for a, b in zip(items, items[1:]))
+        complete = all(e['enddate'] for e in items)
+        if len(items) < 2 or not (numbered and consecutive and complete):
+            merged.extend(items)
+            continue
+        first = items[0]
+        name = DAY_SUFFIX.sub('', first['name']).strip(' -–') or first['name']
+        merged.append({**first, 'name': name, 'enddate': max(e['enddate'] for e in items),
+                       'dayEntries': [e['eventId'] for e in items]})
+    return sorted(merged, key=lambda e: (e['date'], str(e['eventId'])))
+
+
+def one_event(country, races):
+    """Several known races that are the days of one event (same name, consecutive days)."""
+    races = sorted(races, key=lambda r: r['date'])
+    if len({race_key(country, r['name']) for r in races}) != 1:
+        return False
+    return all(_days(b['date'], a.get('enddate') or a['date']) in (0, 1) for a, b in zip(races, races[1:]))
+
+
 def candidates(index, reader, entry, sex):
     return index.get((reader.country, sex, race_key(reader.country, entry['name'])), [])
 
@@ -509,7 +545,7 @@ def plan(results, races, now, edition):
                  'ambiguous': 0, 'outsideDateWindow': 0, 'unmatched': 0, 'cancelled': 0, 'missingEndDate': 0,
                  'notYetApproved': 0, 'newRaces': 0}
         additions, unknown = [], []
-        for entry in result['entries']:
+        for entry in merge_day_entries(reader.country, result['entries']):
             if not entry['road'] or not entry['sexes']:
                 continue
             stats['juniorRoadEntries'] += 1
@@ -565,9 +601,12 @@ def plan(results, races, now, edition):
                     else:
                         unknown.append((entry, sex, label))
                     continue
-                # Several classes of one event on the same day are one event.
+                # Several classes of one event on the same day, or the separately
+                # listed days of one event, are one event.
                 if len({(r['date'], race_key(reader.country, r['name'])) for r in in_window_26}) == 1:
                     in_window_26 = sorted(in_window_26, key=lambda r: r['id'])[:1]
+                elif len(in_window_26) > 1 and one_event(reader.country, in_window_26):
+                    in_window_26 = sorted(in_window_26, key=lambda r: (r['date'], r['id']))[:1]
                 if len(in_window_26) > 1:
                     stats['ambiguous'] += 1
                     out['review'].append({'sourceUrl': entry['sourceUrl'], 'category': 'identity_conflict',

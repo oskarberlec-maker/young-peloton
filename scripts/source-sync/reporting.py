@@ -10,13 +10,14 @@ REVIEW_REASONS = {
     'needs_reader_2027': 'Source shows 2027 dates but no supported reader can verify them',
     'pdf_2027_review': 'PDF mentions 2027; manual identity and category review required',
     'redirected': 'Source redirects to a different resource; update the stored URL',
+    'gone_redirect': 'Source page no longer exists (redirects to a home, landing or error page)',
 }
 # Categories assigned explicitly by callers, never inferred from message text.
 EXPLICIT_CATEGORIES = {'date_conflict', 'identity_conflict', 'eligibility_unverified', 'detail_unavailable',
                        'host_parked', 'safety_circuit_breaker', *REVIEW_REASONS}
 
 
-def review_reasons(target_year, supported, parse_errors, redirected, had_2027):
+def review_reasons(target_year, supported, parse_errors, redirected, had_2027, gone=False):
     """Why a freshly read source needs a person, most important first.
 
     A changed page without 2027 evidence is not a reason: 2026 pages change
@@ -30,7 +31,7 @@ def review_reasons(target_year, supported, parse_errors, redirected, had_2027):
     if target_year and not supported and not had_2027:
         reasons.append('needs_reader_2027')
     if redirected:
-        reasons.append('redirected')
+        reasons.append('gone_redirect' if gone else 'redirected')
     return reasons
 
 
@@ -169,3 +170,51 @@ def review_category(item):
     if item.get('details') or 'unparseable' in lower or 'supported reader' in lower:
         return 'unsupported_or_changed'
     return 'needs_manual_review'
+
+
+def _fingerprint(item):
+    """What a person decided about: the conflicting dates, or the candidate races."""
+    if item.get('category') == 'date_conflict':
+        pairs = set()
+        for evidence in item.get('evidence', ()):
+            dates = evidence.get('fields', evidence)
+            pairs.add(f"{dates.get('date')}/{dates.get('enddate')}")
+        return sorted(pairs)
+    if item.get('category') == 'identity_conflict':
+        return sorted(item.get('raceIds', ()))
+    return []
+
+
+def apply_decisions(review, decisions):
+    """Move review items a person already decided out of the daily list.
+
+    A decision names the source URL and category, and the conflicting dates or
+    race IDs it was made for. If the sources later show anything else, the item
+    returns to review with a note: an old decision never hides new evidence.
+    Returns (open items, acknowledged items).
+    """
+    by_key = {(d.get('sourceUrl'), d.get('category')): d for d in decisions if isinstance(d, dict)}
+    open_items, acknowledged = [], []
+    for item in review:
+        decision = by_key.get((item.get('sourceUrl'), item.get('category')))
+        if decision is None:
+            open_items.append(item)
+            continue
+        expected = sorted(decision.get('evidence', ()))
+        if expected and expected != _fingerprint(item):
+            open_items.append({**item, 'decisionOutdated': decision.get('decision', '')})
+            continue
+        acknowledged.append({'sourceUrl': item.get('sourceUrl'), 'category': item.get('category'),
+                             'decision': decision.get('decision', ''), 'decidedAt': decision.get('decidedAt', '')})
+    return open_items, acknowledged
+
+
+def review_delta(review, previous_review):
+    """Review items that are new since the previous published run, and how many were resolved."""
+    def key(item):
+        return (item.get('sourceUrl', ''), item.get('category', ''))
+    before = {key(item) for item in previous_review or () if isinstance(item, dict) and not item.get('deferred')}
+    now = [item for item in review if not item.get('deferred')]
+    current = {key(item) for item in now}
+    new = [item for item in now if key(item) not in before]
+    return new, len(before - current)
