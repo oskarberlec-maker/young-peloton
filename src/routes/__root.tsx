@@ -1,7 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   Outlet,
-  Link,
   createRootRouteWithContext,
   useRouter,
   useRouterState,
@@ -13,25 +12,28 @@ import { type ReactNode } from "react";
 
 import appCss from "../styles.css?url";
 import { PwaRuntime } from "@/components/PwaRuntime";
-import { LangProvider, langFromSearch } from "../lib/i18n";
+import { LangProvider, langFromSearch, useLang, withLang } from "../lib/i18n";
+import { useT } from "../lib/translate";
 import { OG_IMAGE, SITE_NAME } from "../lib/site";
 
 function NotFoundComponent() {
+  const t = useT();
+  const { lang } = useLang();
   return (
     <div className="flex min-h-screen items-center justify-center bg-background px-4">
       <div className="max-w-md text-center">
         <h1 className="text-7xl font-bold text-foreground">404</h1>
-        <h2 className="mt-4 text-xl font-semibold text-foreground">Page not found</h2>
+        <h2 className="mt-4 text-xl font-semibold text-foreground">{t("Page not found")}</h2>
         <p className="mt-2 text-sm text-muted-foreground">
-          This page doesn’t exist or has been moved.
+          {t("This page doesn’t exist or has been moved.")}
         </p>
         <div className="mt-6">
-          <Link
-            to="/"
+          <a
+            href={withLang("/", lang)}
             className="inline-flex items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90"
           >
-            Back to Young Peloton
-          </Link>
+            {t("Back to Young Peloton")}
+          </a>
         </div>
       </div>
     </div>
@@ -41,15 +43,17 @@ function NotFoundComponent() {
 function ErrorComponent({ error, reset }: ErrorComponentProps) {
   console.error(error);
   const router = useRouter();
+  const t = useT();
+  const { lang } = useLang();
 
   return (
     <div className="flex min-h-screen items-center justify-center bg-background px-4">
       <div className="max-w-md text-center">
         <h1 className="text-xl font-semibold tracking-tight text-foreground">
-          This page couldn’t load
+          {t("This page couldn’t load")}
         </h1>
         <p className="mt-2 text-sm text-muted-foreground">
-          Something went wrong. Try again or return to Young Peloton.
+          {t("Something went wrong. Try again or return to Young Peloton.")}
         </p>
         <div className="mt-6 flex flex-wrap justify-center gap-2">
           <button
@@ -59,13 +63,13 @@ function ErrorComponent({ error, reset }: ErrorComponentProps) {
             }}
             className="inline-flex items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90"
           >
-            Try again
+            {t("Try again")}
           </button>
           <a
-            href="/"
+            href={withLang("/", lang)}
             className="inline-flex items-center justify-center rounded-md border border-input bg-background px-4 py-2 text-sm font-medium text-foreground transition-colors hover:bg-accent"
           >
-            Back to Young Peloton
+            {t("Back to Young Peloton")}
           </a>
         </div>
       </div>

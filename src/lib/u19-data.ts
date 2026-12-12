@@ -96,11 +96,17 @@ function archive(onProgress?: (loaded:number,total:number)=>void) {
   if (!archivePromise) archivePromise = loadArchive(onProgress).catch(error=>{archivePromise=undefined;throw error;});
   return archivePromise;
 }
+const manifest2027 = (races: U19Race[]): RaceManifest => ({year:2027,asOf:'2026-10-28',sourceMeta:{total:races.length,cancelled:races.filter(r=>r.state==='cancelled').length,complete:false},rawEuropeanRecords:races.length,uniqueVisibleRecords:races.filter(visibleRace).length,mergedRecords:0,semanticDuplicateRecords:0,missingDates:0,allHaveSource:true,fields:[],parts:[]});
+/** The bundled UCI 2027 calendar, available synchronously (server render and first paint). */
+export function bundled2027(): {manifest:RaceManifest;races:U19Race[]} {
+  const races=UCI_2027_RACES.map(r=>correctDiscipline({...r}));
+  return {races,manifest:manifest2027(races)};
+}
 export async function loadU19Races(onProgress?: (loaded:number,total:number)=>void, signal?:AbortSignal, year?:number):Promise<{manifest:RaceManifest;races:U19Race[]}> {
   const updates=loadSourceUpdates(signal);
   let base: {manifest:RaceManifest;races:U19Race[]};
   if(year===2027) {
-    base={races:UCI_2027_RACES,manifest:{year:2027,asOf:'2026-10-28',sourceMeta:{total:UCI_2027_RACES.length,cancelled:0,complete:false},rawEuropeanRecords:UCI_2027_RACES.length,uniqueVisibleRecords:UCI_2027_RACES.length,mergedRecords:0,semanticDuplicateRecords:0,missingDates:0,allHaveSource:true,fields:[],parts:[]}};
+    base={races:UCI_2027_RACES,manifest:manifest2027(UCI_2027_RACES)};
   } else {
     const data=await archive(onProgress);
     base={manifest:data.manifest,races:year===2026?data.races:[...data.races,...UCI_2027_RACES]};

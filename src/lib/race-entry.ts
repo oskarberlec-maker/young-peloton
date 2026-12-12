@@ -40,9 +40,10 @@ export const RACE_ENTRY: Readonly<Record<string, RaceEntry>> = {
 export function getRaceEntry(race: Pick<U19Race, 'id'>): RaceEntry | undefined {
   return RACE_ENTRY[race.id];
 }
-export function entryLabel(race: Pick<U19Race, 'id'>): string {
+/** Entry methods of a race; `translate` renders each English label in the interface language. */
+export function entryLabel(race: Pick<U19Race, 'id'>, translate: (en: string) => string = en => en): string {
   const info = getRaceEntry(race);
-  return info ? ENTRY_OPTIONS.filter(option => info.methods.some(method => method === option.value)).map(option => option.label).join(' / ') : 'Entry not confirmed';
+  return info ? ENTRY_OPTIONS.filter(option => info.methods.some(method => method === option.value)).map(option => translate(option.label)).join(' / ') : translate('Entry not confirmed');
 }
 export function matchesEntry(race: Pick<U19Race, 'id'>, selected: string[]): boolean {
   if (!selected.length) return true;

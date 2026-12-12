@@ -34,19 +34,42 @@ export function langLinks(path: string, lang: Lang) {
   ];
 }
 
+/** Search params that keep the interface language on internal links (`{}` for English). */
+export function langSearch(lang: Lang): { lang?: Lang } {
+  return lang === 'en' ? {} : { lang };
+}
+
+/** Adds ?lang= to an internal href (kept off for English, the default). */
+export function withLang(href: string, lang: Lang): string {
+  if (lang === 'en') return href;
+  const [path, hash = ''] = href.split('#');
+  return `${path}${path!.includes('?') ? '&' : '?'}lang=${lang}${hash ? '#' + hash : ''}`;
+}
+
+/** Route search validation that only accepts a supported, non-default language. */
+export function validateLangSearch(search: Record<string, unknown>): { lang?: Lang } {
+  const value = search['lang'];
+  return isLang(value) && value !== 'en' ? { lang: value } : {};
+}
+
 type LangState = { lang: Lang; locale: string; setLang: (lang: Lang) => void };
 const LangContext = createContext<LangState>({ lang: 'en', locale: 'en-GB', setLang: () => {} });
 
 export function LangProvider({ initial, children }: { initial: Lang; children: ReactNode }) {
   const [lang, setLangState] = useState<Lang>(initial);
 
-  // Without an explicit ?lang=, follow a saved choice or the browser language.
+  // An explicit ?lang= wins and is remembered; otherwise follow a saved choice or the browser language.
   useEffect(() => {
-    if (new URLSearchParams(window.location.search).has('lang')) return;
+    const fromUrl = new URLSearchParams(window.location.search).get('lang');
+    if (isLang(fromUrl)) {
+      setLangState(fromUrl);
+      try { window.localStorage.setItem(STORAGE_KEY, fromUrl); } catch { /* storage disabled */ }
+      return;
+    }
     let preferred: string | null = null;
     try { preferred = window.localStorage.getItem(STORAGE_KEY); } catch { /* storage disabled */ }
     if (!preferred) preferred = (navigator.language || 'en').slice(0, 2).toLowerCase();
-    if (isLang(preferred) && preferred !== initial) setLangState(preferred);
+    if (isLang(preferred)) setLangState(preferred);
   }, [initial]);
 
   useEffect(() => { document.documentElement.lang = lang; }, [lang]);
@@ -69,16 +92,18 @@ export function useCopy<T>(copy: Translations<T>): T {
   return copy[useLang().lang];
 }
 
+const LANGUAGE_LABEL: Translations<string> = { en: 'Language', sl: 'Jezik', it: 'Lingua', de: 'Sprache', fr: 'Langue' };
+
 export function LanguageSwitcher({ className = '' }: { className?: string }) {
   const { lang, setLang } = useLang();
   return (
     <label className={`inline-flex items-center ${className}`}>
-      <span className="sr-only">Language</span>
+      <span className="sr-only">{LANGUAGE_LABEL[lang]}</span>
       <select
         value={lang}
         onChange={e => setLang(e.target.value as Lang)}
         className="h-9 rounded-md border border-slate-300 bg-white px-2 text-xs font-semibold text-slate-800"
-        aria-label="Language"
+        aria-label={LANGUAGE_LABEL[lang]}
       >
         {LANGS.map(l => <option key={l.code} value={l.code}>{l.short} · {l.label}</option>)}
       </select>

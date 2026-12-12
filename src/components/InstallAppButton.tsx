@@ -9,6 +9,7 @@ import {
   type InstallEnvironment,
   type InstallPlatform,
 } from '@/lib/pwa-install';
+import { useT } from '@/lib/translate';
 
 type InstallPrompt = Event & {
   prompt: () => Promise<void>;
@@ -18,6 +19,7 @@ type InstallPrompt = Event & {
 const initialEnvironment: InstallEnvironment = { browser: 'other', platform: 'other' };
 
 export function InstallAppButton() {
+  const t = useT();
   const [promptEvent, setPromptEvent] = useState<InstallPrompt | null>(null);
   const [instructions, setInstructions] = useState(false);
   const [installed, setInstalled] = useState(false);
@@ -75,12 +77,12 @@ export function InstallAppButton() {
       const result = await promptEvent.userChoice;
       setPromptEvent(null);
       if (result.outcome !== 'accepted') {
-        setMessage('You can also install from your browser menu using these instructions.');
+        setMessage(t('You can also install from your browser menu using these instructions.'));
         setInstructions(true);
       }
     } catch {
       setPromptEvent(null);
-      setMessage('Your browser could not start installation automatically. Follow these steps instead.');
+      setMessage(t('Your browser could not start installation automatically. Follow these steps instead.'));
       setInstructions(true);
     } finally {
       setPrompting(false);
@@ -96,7 +98,7 @@ export function InstallAppButton() {
       className="inline-flex items-center gap-1.5 rounded-md border border-sky-200 bg-sky-50 px-3 py-2 text-xs font-semibold text-sky-950 hover:bg-sky-100 disabled:opacity-60"
       aria-haspopup="dialog"
     >
-      <Download size={15}/> {prompting ? 'Installing…' : 'Install app'}
+      <Download size={15}/> {prompting ? t('Installing…') : t('Install app')}
     </button>
     {instructions && <div
       role="presentation"
@@ -112,60 +114,59 @@ export function InstallAppButton() {
       >
         <div className="flex items-start justify-between gap-4">
           <div>
-            <p className="text-xs font-semibold uppercase tracking-widest text-sky-700">No account needed</p>
-            <h2 id="yp-install-title" className="mt-1 text-xl font-extrabold">Install Young Peloton</h2>
-            <p className="mt-1 text-sm text-slate-600">Add Young Peloton to your Home Screen, Start menu or desktop.</p>
+            <p className="text-xs font-semibold uppercase tracking-widest text-sky-700">{t('No account needed')}</p>
+            <h2 id="yp-install-title" className="mt-1 text-xl font-extrabold">{t('Install Young Peloton')}</h2>
+            <p className="mt-1 text-sm text-slate-600">{t('Add Young Peloton to your Home Screen, Start menu or desktop.')}</p>
           </div>
           <button
             type="button"
             onClick={() => setInstructions(false)}
-            aria-label="Close installation instructions"
+            aria-label={t('Close installation instructions')}
             className="rounded-md border p-2"
           ><X size={17}/></button>
         </div>
         <div className="mt-5 grid gap-3 sm:grid-cols-2">
           <label className="text-xs font-semibold">
-            Browser
+            {t('Browser')}
             <select
               value={environment.browser}
               onChange={event => setEnvironment(previous => ({
                 ...previous, browser: event.target.value as InstallBrowser,
               }))}
               className="mt-1 block w-full rounded-md border border-slate-300 bg-white px-2 py-2 text-sm"
-              aria-label="Choose your browser"
+              aria-label={t('Choose your browser')}
             >
-              {Object.entries(browserLabels).map(([value, name]) => <option key={value} value={value}>{name}</option>)}
+              {Object.entries(browserLabels).map(([value, name]) => <option key={value} value={value}>{t(name)}</option>)}
             </select>
           </label>
           <label className="text-xs font-semibold">
-            Device
+            {t('Device')}
             <select
               value={environment.platform}
               onChange={event => setEnvironment(previous => ({
                 ...previous, platform: event.target.value as InstallPlatform,
               }))}
               className="mt-1 block w-full rounded-md border border-slate-300 bg-white px-2 py-2 text-sm"
-              aria-label="Choose your device"
+              aria-label={t('Choose your device')}
             >
-              {Object.entries(platformLabels).map(([value, name]) => <option key={value} value={value}>{name}</option>)}
+              {Object.entries(platformLabels).map(([value, name]) => <option key={value} value={value}>{t(name)}</option>)}
             </select>
           </label>
         </div>
         <ol className="mt-5 list-decimal space-y-3 pl-5 text-sm leading-6">
-          {guidance.steps.map((step, index) => <li key={index}>{step}</li>)}
+          {guidance.steps.map((step, index) => <li key={index}>{t(step)}</li>)}
         </ol>
-        <p className="mt-4 rounded-lg bg-sky-50 p-3 text-xs leading-5 text-sky-950">{guidance.note}</p>
+        <p className="mt-4 rounded-lg bg-sky-50 p-3 text-xs leading-5 text-sky-950">{t(guidance.note)}</p>
         {message && <p role="status" className="mt-3 text-sm text-amber-800">{message}</p>}
         <p className="mt-4 text-xs leading-5 text-slate-600">
-          Installing is free. The website still works in every browser even when standalone installation is unavailable.
-          Bookmarks are saved separately by different browsers and may also be separate inside an installed app.
-          Transfer saved races using <strong>Saved → Backup (.json) / Restore backup</strong>.
+          {t('Installing is free. The website still works in every browser even when standalone installation is unavailable. Bookmarks are saved separately by different browsers and may also be separate inside an installed app. Transfer saved races using')}{' '}
+          <strong>{t('Saved → Backup (.json) / Restore backup')}</strong>.
         </p>
         <button
           type="button"
           onClick={() => setInstructions(false)}
           className="mt-4 w-full rounded-md bg-slate-950 px-4 py-2.5 text-sm font-semibold text-white"
-        >Done</button>
+        >{t('Done')}</button>
       </section>
     </div>}
   </>;

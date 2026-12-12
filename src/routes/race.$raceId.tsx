@@ -1,17 +1,19 @@
-import { englishPlace } from '@/lib/u19-english';
 import { createFileRoute, Link } from '@tanstack/react-router';
 import { useEffect, useState } from 'react';
 import { AlertTriangle, Bookmark } from 'lucide-react';
 import { useRacingSeason } from '@/lib/use-racing-season';
 import { loadU19Race, niceDate, countryLabel, safeUrl, type U19Race } from '@/lib/u19-data';
-import { englishCategory, englishRaceType, englishConfirmation, englishRaceNote } from '@/lib/u19-english';
+import { englishCategory, englishRaceType } from '@/lib/u19-english';
+import { raceCategory, raceConfirmation, raceLevelText, raceNote, racePlace, raceType, tr } from '@/lib/translate';
+import { displayRaceName } from '@/lib/race-name';
+import { RaceStatusBadges } from '@/components/RaceStatusBadges';
 import { getRaceLevel } from '@/lib/race-level';
 import { RaceSourceLinks } from '@/components/ui/RaceSourceLinks';
 import { RaceEntryGuide } from '@/components/RaceEntryGuide';
 import { SiteHeader } from '@/components/SiteHeader';
 import { raceMapUrl } from '@/lib/race-navigation';
 import { sourceLabel } from '@/lib/source-label';
-import { langFromSearch, langLinks, useLang, type Translations } from '@/lib/i18n';
+import { langFromSearch, langLinks, langSearch, localeOf, useLang, withLang, type Translations } from '@/lib/i18n';
 import { OG_IMAGE, SITE_NAME, SITE_URL } from '@/lib/site';
 
 /* ------------------------------------------------------------------ */
@@ -102,7 +104,7 @@ function eventJsonLd(race: U19Race, url: string) {
   return {
     '@context': 'https://schema.org',
     '@type': 'SportsEvent',
-    name: race.name,
+    name: displayRaceName(race.name),
     sport: 'Road cycling',
     url,
     ...(race.date ? { startDate: race.date } : {}),
@@ -111,8 +113,8 @@ function eventJsonLd(race: U19Race, url: string) {
     eventAttendanceMode: 'https://schema.org/OfflineEventAttendanceMode',
     location: {
       '@type': 'Place',
-      name: englishPlace(race.place) || countryLabel(race.countryCode, race.country),
-      address: { '@type': 'PostalAddress', addressLocality: englishPlace(race.place) || undefined, addressCountry: race.countryCode || undefined },
+      name: race.place ? racePlace(race.place, 'en') : countryLabel(race.countryCode, race.country),
+      address: { '@type': 'PostalAddress', addressLocality: race.place ? racePlace(race.place, 'en') : undefined, addressCountry: race.countryCode || undefined },
       // Country centres are map placeholders, not the venue: never publish them as event coordinates.
       ...(race.lat != null && race.lon != null && (race.precision === 'town' || race.precision === 'area') ? { geo:{ '@type': 'GeoCoordinates', latitude: race.lat, longitude: race.lon } } : {}),
     },
@@ -153,16 +155,17 @@ export const Route = createFileRoute('/race/$raceId')({
         links: langLinks(path, lang),
       };
     }
-    const when = niceDate(race.date, 'en-GB', '');
-    const where = [englishPlace(race.place), countryLabel(race.countryCode, race.country)].filter(Boolean).join(', ');
-    const title = `${race.name} ${race.date ? '(' + race.date.slice(0, 4) + ') ' : ''}— ${t.metaSuffix} | ${SITE_NAME}`.slice(0, 120);
-    const description = [race.name, when, where, englishCategory(race.sex), englishRaceType(race.type)].filter(Boolean).join(' · ').slice(0, 155) + '. ' + t.metaFallback;
+    const name = displayRaceName(race.name);
+    const when = niceDate(race.date, localeOf(lang), '');
+    const where = [racePlace(race.place, lang), countryLabel(race.countryCode, race.country, localeOf(lang))].filter(Boolean).join(', ');
+    const title = `${name} ${race.date ? '(' + race.date.slice(0, 4) + ') ' : ''}— ${t.metaSuffix} | ${SITE_NAME}`.slice(0, 120);
+    const description = [name, when, where, raceCategory(race.sex, lang), raceType(race.type, lang)].filter(Boolean).join(' · ').slice(0, 155) + '. ' + t.metaFallback;
     return {
       meta: [
         { title },
         { name: 'description', content: description.slice(0, 300) },
         { property: 'og:type', content: 'article' },
-        { property: 'og:title', content: `${race.name} — ${SITE_NAME}` },
+        { property: 'og:title', content: `${name} — ${SITE_NAME}` },
         { property: 'og:description', content: [when, where].filter(Boolean).join(' · ') },
         { property: 'og:url', content: url },
       ],
@@ -181,6 +184,7 @@ function RacePage() {
   const { lang, locale } = useLang();
   const t = COPY[lang];
   const calendarUrl = returnTo || ((raceId.startsWith('uci-2027-') || raceId.startsWith('confirmed-2027-')) ? '/' : '/?year=2026');
+  const backUrl = /[?&]lang=/.test(calendarUrl) ? calendarUrl : withLang(calendarUrl, lang);
   const [race, setRace] = useState<U19Race | null>(data.race);
   const [loading, setLoading] = useState(data.failed);
   const [error, setError] = useState('');
@@ -199,24 +203,25 @@ function RacePage() {
   }, [raceId, data]);
 
   const date = (d: string) => niceDate(d, locale, t.dateUnconfirmed);
-  const level = race ? getRaceLevel(race) : null;
+  const level = race ? raceLevelText(getRaceLevel(race), lang) : null;
 
   return <main className="min-h-screen bg-background text-foreground">
     <SiteHeader />
     <article className="mx-auto max-w-4xl space-y-5 p-5 py-10">
-      <a href={calendarUrl} className="text-sky-700 underline">{t.back}</a>
+      <a href={backUrl} className="text-sky-700 underline">{t.back}</a>
       {loading && <p role="status">{t.loading}</p>}
       {error && <p role="alert">{t.loadError} {error}</p>}
       {!loading && !error && !race && <><h1 className="text-3xl font-bold">{t.notFound}</h1><p className="text-muted-foreground">{t.notFoundText}</p></>}
       {race && level && <>
         <p className="text-sm font-semibold text-sky-700">{date(race.date)}{race.enddate && race.enddate !== race.date ? ' – ' + date(race.enddate) : ''}</p>
-        <h1 className="text-4xl font-extrabold">{race.name}</h1>
-        <p className="text-lg text-slate-700">{englishPlace(race.place)} · {countryLabel(race.countryCode, race.country, lang)}</p>
+        <h1 className="text-4xl font-extrabold">{displayRaceName(race.name)}</h1>
+        <p className="text-lg text-slate-700">{racePlace(race.place, lang)} · {countryLabel(race.countryCode, race.country, lang)}</p>
+        <RaceStatusBadges race={race} />
         <div className="flex flex-wrap items-center gap-3">
           <button type="button" className="inline-flex items-center gap-2 rounded-md border px-4 py-2 text-sm font-semibold hover:bg-slate-50" aria-pressed={saved.includes(race.id)} onClick={() => void toggle(race.id, raceYear(race), race)}><Bookmark size={16} />{saved.includes(race.id) ? t.saved : t.save}</button>
-          <Link to="/season" className="text-sm text-sky-700 underline">{t.viewSaved}</Link>
+          <Link to="/season" search={langSearch(lang)} className="text-sm text-sky-700 underline">{t.viewSaved}</Link>
         </div>
-        {saveError && <p role="alert" className="text-sm text-red-700">{saveError}</p>}
+        {saveError && <p role="alert" className="text-sm text-red-700">{tr(saveError, lang)}</p>}
 
         <section className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950" aria-labelledby="check-heading">
           <h2 id="check-heading" className="mb-2 flex items-center gap-2 font-semibold"><AlertTriangle size={16} aria-hidden="true" /> {t.checkTitle}</h2>
@@ -229,26 +234,26 @@ function RacePage() {
 
         <dl className="grid gap-4 rounded-xl border p-5 sm:grid-cols-2">
           <div><dt className="text-sm text-muted-foreground">{t.dates}</dt><dd>{date(race.date)}{race.enddate && race.enddate !== race.date ? ' – ' + date(race.enddate) : ''}</dd></div>
-          <div><dt className="text-sm text-muted-foreground">{t.location}</dt><dd>{englishPlace(race.place)} · {countryLabel(race.countryCode, race.country, lang)}</dd>
+          <div><dt className="text-sm text-muted-foreground">{t.location}</dt><dd>{racePlace(race.place, lang)} · {countryLabel(race.countryCode, race.country, lang)}</dd>
             <p className="mt-1 text-xs text-muted-foreground">{t.mapPosition(race.lat != null && race.lon != null ? `${Number(race.lat).toFixed(4)}, ${Number(race.lon).toFixed(4)} (${race.precision || t.approximate})` : t.notEstablished)}</p>
-            <a className="text-sm text-sky-700 underline" href={raceMapUrl(race.id, raceYear(race), calendarUrl)}>{t.onMap}</a></div>
-          <div><dt className="text-sm text-muted-foreground">{t.eligibility}</dt><dd>{englishConfirmation(race.confirmation) || t.notConfirmed}</dd></div>
-          <div><dt className="text-sm text-muted-foreground">{t.category}</dt><dd>{englishCategory(race.sex)}</dd></div>
-          <div><dt className="text-sm text-muted-foreground">{t.discipline}</dt><dd>{englishRaceType(race.type)}</dd></div>
+            <a className="text-sm text-sky-700 underline" href={withLang(raceMapUrl(race.id, raceYear(race), calendarUrl), lang)}>{t.onMap}</a></div>
+          <div><dt className="text-sm text-muted-foreground">{t.eligibility}</dt><dd>{raceConfirmation(race.confirmation, lang) || t.notConfirmed}</dd></div>
+          <div><dt className="text-sm text-muted-foreground">{t.category}</dt><dd>{raceCategory(race.sex, lang)}</dd></div>
+          <div><dt className="text-sm text-muted-foreground">{t.discipline}</dt><dd>{raceType(race.type, lang)}</dd></div>
           <div><dt className="text-sm text-muted-foreground">{t.level}</dt><dd className="font-semibold">{level.label}</dd><p className="mt-1 text-sm text-muted-foreground">{level.subtype}</p>
             <p className="mt-1 text-xs text-muted-foreground"><strong>{t.evidence}:</strong> {race.id.startsWith('uci-2027-') ? t.levelUci : race.id.startsWith('confirmed-2027-') ? t.levelConfirmed : t.level2026} {level.method} — {level.basis}</p></div>
           {race.sourceUpdatedAt && <div><dt className="text-sm text-muted-foreground">{t.lastCorrection}</dt><dd>{new Date(race.sourceUpdatedAt).toLocaleString(locale)}</dd>{safeUrl(race.updateSourceUrl) && <a className="text-sky-700 underline" href={race.updateSourceUrl} target="_blank" rel="noopener noreferrer">{t.changeSource}</a>}</div>}
-          <div><dt className="text-sm text-muted-foreground">{t.status}</dt><dd>{race.state === 'cancelled' ? t.cancelled : race.state === 'merged' ? t.merged : race.state === 'active' ? t.listed : race.state}{race.duplicate ? ' · ' + t.duplicate : ''}</dd><p className="mt-1 text-sm">{englishRaceNote(race.status)}</p></div>
+          <div><dt className="text-sm text-muted-foreground">{t.status}</dt><dd>{race.state === 'cancelled' ? t.cancelled : race.state === 'merged' ? t.merged : race.state === 'active' ? t.listed : race.state}{race.duplicate ? ' · ' + t.duplicate : ''}</dd><p className="mt-1 text-sm">{raceNote(race.status, lang)}</p></div>
         </dl>
 
         <div className="flex flex-wrap gap-4">
-          {safeUrl(race.sourceUrl) && <a className="inline-flex rounded-md bg-slate-950 px-4 py-2 text-sm font-semibold text-white hover:bg-sky-900" href={race.sourceUrl} target="_blank" rel="noopener noreferrer">{sourceLabel(race.sourceUrl, t.officialSource)}</a>}
-          {safeUrl(race.proofUrl) && <a className="inline-flex items-center text-sm text-sky-700 underline" href={race.proofUrl} target="_blank" rel="noopener noreferrer">{sourceLabel(race.proofUrl, t.eligibilityEvidence)}</a>}
+          {safeUrl(race.sourceUrl) && <a className="inline-flex rounded-md bg-slate-950 px-4 py-2 text-sm font-semibold text-white hover:bg-sky-900" href={race.sourceUrl} target="_blank" rel="noopener noreferrer">{tr(sourceLabel(race.sourceUrl, t.officialSource), lang)}</a>}
+          {safeUrl(race.proofUrl) && <a className="inline-flex items-center text-sm text-sky-700 underline" href={race.proofUrl} target="_blank" rel="noopener noreferrer">{tr(sourceLabel(race.proofUrl, t.eligibilityEvidence), lang)}</a>}
         </div>
         <RaceEntryGuide race={race} />
         <section className="rounded-xl border p-4"><h2 className="text-base font-semibold">{t.guideTitle}</h2><p className="mt-1 text-sm text-muted-foreground">{t.guideText}</p><RaceSourceLinks raceId={race.id} /></section>
         <p className="font-mono text-xs text-muted-foreground">ID: {race.id}</p>
-        <div className="mt-7 border-t pt-5"><Link to="/report" search={{ raceId: race.id, raceName: race.name }} className="inline-flex rounded-lg border border-amber-300 bg-amber-50 px-4 py-2.5 text-sm font-semibold text-amber-900 hover:bg-amber-100">{t.report}</Link></div>
+        <div className="mt-7 border-t pt-5"><Link to="/report" search={{ raceId: race.id, raceName: race.name, ...langSearch(lang) }} className="inline-flex rounded-lg border border-amber-300 bg-amber-50 px-4 py-2.5 text-sm font-semibold text-amber-900 hover:bg-amber-100">{t.report}</Link></div>
       </>}
     </article>
   </main>;
