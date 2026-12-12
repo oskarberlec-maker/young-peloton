@@ -8,6 +8,7 @@ import { englishCategory, englishRaceType, englishConfirmation, englishRaceNote 
 import { getRaceLevel } from '@/lib/race-level';
 import { RaceSourceLinks } from '@/components/ui/RaceSourceLinks';
 import { RaceEntryGuide } from '@/components/RaceEntryGuide';
+import { RaceRoute } from '@/components/RaceRoute';
 import { SiteHeader } from '@/components/SiteHeader';
 import { raceMapUrl } from '@/lib/race-navigation';
 import { sourceLabel } from '@/lib/source-label';
@@ -245,6 +246,7 @@ function RacePage() {
           {safeUrl(race.sourceUrl) && <a className="inline-flex rounded-md bg-slate-950 px-4 py-2 text-sm font-semibold text-white hover:bg-sky-900" href={race.sourceUrl} target="_blank" rel="noopener noreferrer">{sourceLabel(race.sourceUrl, t.officialSource)}</a>}
           {safeUrl(race.proofUrl) && <a className="inline-flex items-center text-sm text-sky-700 underline" href={race.proofUrl} target="_blank" rel="noopener noreferrer">{sourceLabel(race.proofUrl, t.eligibilityEvidence)}</a>}
         </div>
+        <RaceRoute raceId={race.id} raceName={race.name} raceYear={raceYear(race)} />
         <RaceEntryGuide race={race} />
         <section className="rounded-xl border p-4"><h2 className="text-base font-semibold">{t.guideTitle}</h2><p className="mt-1 text-sm text-muted-foreground">{t.guideText}</p><RaceSourceLinks raceId={race.id} /></section>
         <p className="font-mono text-xs text-muted-foreground">ID: {race.id}</p>
