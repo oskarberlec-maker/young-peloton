@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { downsample, haversineKm, parseGpx, pointAtKm, routeStats, validRouteEntry } from './race-route';
+import { downsample, haversineKm, parseGpx, pointAtKm, routeStats, validRouteEntry, validRouteLink } from './race-route';
 
 const gpx = (pts: [number, number, number | null][], tag = 'trkpt') => `<?xml version="1.0"?>
 <gpx version="1.1" xmlns="http://www.topografix.com/GPX/1/1"><trk><trkseg>
@@ -52,5 +52,13 @@ describe('race routes', () => {
     expect(validRouteEntry({ ...ok, file: '../secret.gpx' })).toBe(false);
     expect(validRouteEntry({ ...ok, sourceUrl: 'javascript:alert(1)' })).toBe(false);
     expect(validRouteEntry({ ...ok, checkedAt: 'yesterday' })).toBe(false);
+  });
+
+  it('accepts only https route links with a known kind and edition', () => {
+    const ok = { url: 'https://organiser.example/roadbook-2026.pdf', kind: 'roadbook', edition: 2026 };
+    expect(validRouteLink(ok)).toBe(true);
+    expect(validRouteLink({ ...ok, url: 'http://organiser.example/x' })).toBe(false);
+    expect(validRouteLink({ ...ok, kind: 'video' })).toBe(false);
+    expect(validRouteLink({ ...ok, edition: '2026' })).toBe(false);
   });
 });
