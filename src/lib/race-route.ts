@@ -114,6 +114,38 @@ export function validRouteEntry(value: unknown): value is RouteIndexEntry {
     && (v['note'] === undefined || typeof v['note'] === 'string');
 }
 
+/** Link to an officially published route (road book, technical guide, route page). */
+export type RouteLinkKind = 'roadbook' | 'guide' | 'map' | 'page';
+export type RouteLink = { url: string; kind: RouteLinkKind; edition: number };
+export type RouteLinks = Record<string, RouteLink[]>;
+const LINK_KINDS: readonly RouteLinkKind[] = ['roadbook', 'guide', 'map', 'page'];
+
+export function validRouteLink(value: unknown): value is RouteLink {
+  if (!value || typeof value !== 'object') return false;
+  const v = value as Record<string, unknown>;
+  return typeof v['url'] === 'string' && /^https:\/\//i.test(v['url']) && v['url'].length <= 1500
+    && LINK_KINDS.includes(v['kind'] as RouteLinkKind)
+    && typeof v['edition'] === 'number' && v['edition'] >= 2020 && v['edition'] <= 2100;
+}
+
+let linksPromise: Promise<RouteLinks> | undefined;
+export function loadRouteLinks(): Promise<RouteLinks> {
+  linksPromise ??= fetch(dataOrigin() + ROUTES_ROOT + 'links.json')
+    .then(r => (r.ok ? r.json() : {}))
+    .then((raw: unknown) => {
+      const links: RouteLinks = {};
+      if (raw && typeof raw === 'object') {
+        for (const [id, list] of Object.entries(raw as Record<string, unknown>)) {
+          const valid = Array.isArray(list) ? list.filter(validRouteLink) : [];
+          if (valid.length) links[id] = valid;
+        }
+      }
+      return links;
+    })
+    .catch(() => { linksPromise = undefined; return {}; });
+  return linksPromise;
+}
+
 let indexPromise: Promise<RouteIndex> | undefined;
 export function loadRouteIndex(): Promise<RouteIndex> {
   indexPromise ??= fetch(dataOrigin() + ROUTES_ROOT + 'index.json')

@@ -1,0 +1,72 @@
+{
+  "uci-2027-80539": [
+    {
+      "url": "https://www.belgiancycling.be/app/uploads/results/2026/2026009-I.pdf",
+      "kind": "guide",
+      "edition": 2026
+    }
+  ],
+  "uci-2027-80121": [
+    {
+      "url": "https://www.ciclisme.cat/cursa/carretera/1er-memorial-santi-segu",
+      "kind": "page",
+      "edition": 2026
+    }
+  ],
+  "uci-2027-80206": [
+    {
+      "url": "https://servers.ciclisme.cat/sites/default/files/extres/5311202/gp_llibre_classica_g.p_kh7_26_compressed.pdf",
+      "kind": "roadbook",
+      "edition": 2026
+    }
+  ],
+  "uci-2027-80548": [
+    {
+      "url": "https://www.nokerekoerse.be/en/juniors/parcours",
+      "kind": "map",
+      "edition": 2026
+    }
+  ],
+  "uci-2027-80919": [
+    {
+      "url": "https://www.velo-club-roubaix.fr/wp-content/uploads/2025/03/paris-roubaix-juniors-u19-2025-livre-de-route.pdf",
+      "kind": "roadbook",
+      "edition": 2025
+    }
+  ],
+  "uci-2027-81168": [
+    {
+      "url": "https://zmj.cz/en/technical-guide",
+      "kind": "guide",
+      "edition": 2026
+    }
+  ],
+  "uci-2027-80549": [
+    {
+      "url": "https://www.rondevanvlaanderen.be/nl/files/c1876516-1886-11f1-9f83-0050569301fd/1772710247",
+      "kind": "roadbook",
+      "edition": 2026
+    }
+  ],
+  "uci-2027-80585": [
+    {
+      "url": "https://www.juniorendriedaagse.nl/en/attachment/642/concept-technical-guide-2026.html",
+      "kind": "guide",
+      "edition": 2026
+    }
+  ],
+  "uci-2027-79742-mj": [
+    {
+      "url": "https://www.uci.org/pressrelease/the-uci-unveils-the-outline-of-the-2027-uci-cycling-world-championships-in/1ffrMyNyZgFcoJzAmCFygg",
+      "kind": "page",
+      "edition": 2027
+    }
+  ],
+  "uci-2027-79742-wj": [
+    {
+      "url": "https://www.uci.org/pressrelease/the-uci-unveils-the-outline-of-the-2027-uci-cycling-world-championships-in/1ffrMyNyZgFcoJzAmCFygg",
+      "kind": "page",
+      "edition": 2027
+    }
+  ]
+}
