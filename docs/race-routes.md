@@ -30,19 +30,6 @@ been published yet and links to the report form (type “Route / GPX”).
 - `sourceUrl` must be `https://` and point to where the organiser published the route.
 - Entries with missing or invalid fields are ignored.
 
-## Route links (no GPX)
-
-When the organiser publishes the route only as a road book, technical guide or route
-page, add it to `public/data/routes/links.json`:
-
-```json
-{ "uci-2027-80206": [{ "url": "https://…/roadbook-2026.pdf", "kind": "roadbook", "edition": 2026 }] }
-```
-
-`kind` is `roadbook`, `guide`, `map` or `page`. Links from an earlier edition are shown
-with a warning that this year's course may differ. Use only organiser, federation or UCI
-sources.
-
 ## What is shown
 
 - Map of the course (OpenStreetMap tiles, the same Leaflet copy as the main map), start

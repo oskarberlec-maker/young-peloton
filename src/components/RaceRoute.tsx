@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
 import { Link } from '@tanstack/react-router';
-import { ArrowUpRight, Mountain, Route as RouteIcon } from 'lucide-react';
+import { Mountain, Route as RouteIcon } from 'lucide-react';
 import { loadLeaflet } from '@/lib/leaflet-loader';
-import { downsample, loadRoute, loadRouteIndex, loadRouteLinks, pointAtKm, routeStats, type RouteIndexEntry, type RouteLink, type RouteLinkKind, type RoutePoint } from '@/lib/race-route';
+import { downsample, loadRoute, loadRouteIndex, pointAtKm, routeStats, type RouteIndexEntry, type RoutePoint } from '@/lib/race-route';
 import { useLang, type Translations } from '@/lib/i18n';
 import { sourceLabel } from '@/lib/source-label';
 
@@ -11,7 +11,6 @@ type Copy = {
   distance: string; ascent: string; highest: string; lowest: string; loop: string; pointToPoint: string;
   profile: string; noElevation: string; source: string; checked: (d: string) => string;
   otherEdition: (y: number) => string; disclaimer: string; start: string; finish: string; mapLabel: string;
-  kinds: Record<RouteLinkKind, string>; edition: (y: number) => string; linksOnly: string;
 };
 
 const COPY: Translations<Copy> = {
@@ -22,8 +21,6 @@ const COPY: Translations<Copy> = {
     profile: 'Elevation profile', noElevation: 'The published GPX has no elevation data, so no profile can be drawn.', source: 'Route source', checked: d => `checked ${d}`,
     otherEdition: y => `This is the ${y} course. The route for this edition may differ.`, disclaimer: 'Distance and climbing are calculated from the GPX and are approximate. The organiser’s technical guide prevails.',
     start: 'Start', finish: 'Finish', mapLabel: 'Route map',
-    kinds: { roadbook: 'Road book', guide: 'Technical guide', map: 'Route map', page: 'Race page with route' }, edition: y => `${y} edition`,
-    linksOnly: 'No GPX file is published. The official documents below show the route and profile.',
   },
   sl: {
     title: 'Trasa in višinski profil', loading: 'Nalaganje trase…', failed: 'Trase ni bilo mogoče naložiti.',
@@ -32,8 +29,6 @@ const COPY: Translations<Copy> = {
     profile: 'Višinski profil', noElevation: 'Objavljeni GPX nima podatkov o višini, zato profila ni mogoče narisati.', source: 'Vir trase', checked: d => `preverjeno ${d}`,
     otherEdition: y => `To je trasa iz leta ${y}. Letošnja trasa je lahko drugačna.`, disclaimer: 'Dolžina in višinci so izračunani iz GPX in so približni. Velja tehnični vodnik organizatorja.',
     start: 'Start', finish: 'Cilj', mapLabel: 'Zemljevid trase',
-    kinds: { roadbook: 'Knjiga poti', guide: 'Tehnični vodnik', map: 'Zemljevid trase', page: 'Stran dirke s traso' }, edition: y => `izvedba ${y}`,
-    linksOnly: 'GPX datoteka ni objavljena. Traso in profil si oglej v uradnih dokumentih spodaj.',
   },
   it: {
     title: 'Percorso e altimetria', loading: 'Caricamento percorso…', failed: 'Impossibile caricare il percorso.',
@@ -42,8 +37,6 @@ const COPY: Translations<Copy> = {
     profile: 'Altimetria', noElevation: 'Il GPX pubblicato non contiene quote, quindi l’altimetria non è disponibile.', source: 'Fonte del percorso', checked: d => `verificato il ${d}`,
     otherEdition: y => `Questo è il percorso ${y}. Quello di questa edizione può essere diverso.`, disclaimer: 'Distanza e dislivello sono calcolati dal GPX e sono approssimativi. Fa fede la guida tecnica dell’organizzatore.',
     start: 'Partenza', finish: 'Arrivo', mapLabel: 'Mappa del percorso',
-    kinds: { roadbook: 'Libro di gara', guide: 'Guida tecnica', map: 'Mappa del percorso', page: 'Pagina della gara con il percorso' }, edition: y => `edizione ${y}`,
-    linksOnly: 'Nessun file GPX pubblicato. Percorso e altimetria sono nei documenti ufficiali qui sotto.',
   },
   de: {
     title: 'Strecke & Höhenprofil', loading: 'Strecke wird geladen…', failed: 'Die Strecke konnte nicht geladen werden.',
@@ -52,8 +45,6 @@ const COPY: Translations<Copy> = {
     profile: 'Höhenprofil', noElevation: 'Die veröffentlichte GPX enthält keine Höhendaten, daher gibt es kein Profil.', source: 'Quelle der Strecke', checked: d => `geprüft am ${d}`,
     otherEdition: y => `Dies ist die Strecke von ${y}. Die aktuelle Strecke kann abweichen.`, disclaimer: 'Distanz und Höhenmeter sind aus der GPX berechnet und ungefähr. Maßgeblich ist der technische Leitfaden des Veranstalters.',
     start: 'Start', finish: 'Ziel', mapLabel: 'Streckenkarte',
-    kinds: { roadbook: 'Roadbook', guide: 'Technischer Leitfaden', map: 'Streckenkarte', page: 'Rennseite mit Strecke' }, edition: y => `Ausgabe ${y}`,
-    linksOnly: 'Keine GPX-Datei veröffentlicht. Strecke und Profil stehen in den offiziellen Dokumenten unten.',
   },
   fr: {
     title: 'Parcours et profil', loading: 'Chargement du parcours…', failed: 'Impossible de charger le parcours.',
@@ -62,8 +53,6 @@ const COPY: Translations<Copy> = {
     profile: 'Profil', noElevation: 'Le GPX publié ne contient pas d’altitudes, le profil n’est donc pas disponible.', source: 'Source du parcours', checked: d => `vérifié le ${d}`,
     otherEdition: y => `Il s’agit du parcours ${y}. Celui de cette édition peut être différent.`, disclaimer: 'Distance et dénivelé sont calculés à partir du GPX et sont approximatifs. Le guide technique de l’organisateur fait foi.',
     start: 'Départ', finish: 'Arrivée', mapLabel: 'Carte du parcours',
-    kinds: { roadbook: 'Livre de route', guide: 'Guide technique', map: 'Carte du parcours', page: 'Page de la course avec le parcours' }, edition: y => `édition ${y}`,
-    linksOnly: 'Aucun fichier GPX publié. Le parcours et le profil figurent dans les documents officiels ci-dessous.',
   },
 };
 
@@ -74,18 +63,13 @@ export function RaceRoute({ raceId, raceName, raceYear }: { raceId: string; race
   const { lang, locale } = useLang();
   const t = COPY[lang];
   const [entry, setEntry] = useState<RouteIndexEntry | null | undefined>(undefined);
-  const [links, setLinks] = useState<RouteLink[]>([]);
   const [points, setPoints] = useState<RoutePoint[] | null>(null);
   const [error, setError] = useState('');
 
   useEffect(() => {
     let active = true;
-    setEntry(undefined); setPoints(null); setError(''); setLinks([]);
-    void Promise.all([loadRouteIndex(), loadRouteLinks()]).then(([index, allLinks]) => {
-      if (!active) return;
-      setLinks(allLinks[raceId] ?? []);
-      setEntry(index[raceId] ?? null);
-    });
+    setEntry(undefined); setPoints(null); setError('');
+    void loadRouteIndex().then(index => { if (active) setEntry(index[raceId] ?? null); });
     return () => { active = false; };
   }, [raceId]);
 
@@ -105,12 +89,10 @@ export function RaceRoute({ raceId, raceName, raceYear }: { raceId: string; race
   return <section className="rounded-xl border p-4" aria-labelledby="route-heading">
     <h2 id="route-heading" className="flex items-center gap-2 text-base font-semibold"><RouteIcon size={17} aria-hidden="true" /> {t.title}</h2>
     {entry === undefined && <p className="mt-2 text-sm text-muted-foreground" role="status">{t.loading}</p>}
-    {entry === null && !links.length && <div className="mt-2 text-sm text-muted-foreground">
+    {entry === null && <div className="mt-2 text-sm text-muted-foreground">
       <p>{t.none} {t.noneHint}</p>
       <Link to="/report" search={{ raceId, raceName, kind: 'Route / GPX' }} className="mt-2 inline-block text-sky-700 underline">{t.send}</Link>
     </div>}
-    {entry === null && links.length > 0 && <p className="mt-2 text-sm text-muted-foreground">{t.linksOnly}</p>}
-    {links.length > 0 && <RouteLinkList links={links} raceYear={raceYear} t={t} />}
     {entry && <>
       {error && <p role="alert" className="mt-2 text-sm text-red-700">{t.failed} {error}</p>}
       {entry.edition !== raceYear && <p className="mt-2 rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900">{t.otherEdition(entry.edition)}</p>}
@@ -137,23 +119,6 @@ export function RaceRoute({ raceId, raceName, raceYear }: { raceId: string; race
     </>}
   </section>;
 }
-
-function RouteLinkList({ links, raceYear, t }: { links: RouteLink[]; raceYear: number; t: Copy }) {
-  const older = [...new Set(links.map(l => l.edition).filter(y => y !== raceYear))].sort();
-  return <div className="mt-3">
-    <ul className="flex flex-col gap-2 text-sm">
-      {links.map(link => <li key={link.url}>
-        <a href={link.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 font-semibold text-sky-700 underline">
-          {t.kinds[link.kind]} · {t.edition(link.edition)}<ArrowUpRight size={14} aria-hidden="true" />
-        </a>
-        <span className="ml-2 text-xs text-muted-foreground">{hostOf(link.url)}</span>
-      </li>)}
-    </ul>
-    {older.map(y => <p key={y} className="mt-2 rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-900">{t.otherEdition(y)}</p>)}
-  </div>;
-}
-
-const hostOf = (url: string) => { try { return new URL(url).hostname.replace(/^www\./, ''); } catch { return ''; } };
 
 function RouteMap({ points, hoverKm, label, startLabel, finishLabel }: { points: RoutePoint[]; hoverKm: number | null; label: string; startLabel: string; finishLabel: string }) {
   const holder = useRef<HTMLDivElement>(null);
