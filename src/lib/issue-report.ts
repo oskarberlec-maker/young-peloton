@@ -1,7 +1,7 @@
 /** Anonymous, evidence-backed correction reports. No account or email required. */
 export const REPORT_TYPES = [
   'Wrong date', 'Wrong category / eligibility', 'Wrong race level',
-  'Wrong location', 'Cancelled or missing race', 'Incorrect source', 'Route / GPX', 'Other',
+  'Wrong location', 'Cancelled or missing race', 'Incorrect source', 'Other',
 ] as const;
 export type ReportType = typeof REPORT_TYPES[number];
 export type ReportInput = {
