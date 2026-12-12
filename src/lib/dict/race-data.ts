@@ -7,6 +7,9 @@ export const DATA_DICT: Dict = {
   "Women": ["Ženske", "Donne", "Frauen", "Femmes"],
   "Men & women": ["Moški in ženske", "Uomini e donne", "Männer & Frauen", "Hommes et femmes"],
   "Not confirmed": ["Ni potrjeno", "Non confermato", "Nicht bestätigt", "Non confirmé"],
+  "town": ["kraj", "località", "Ort", "localité"],
+  "area": ["območje", "area", "Gebiet", "zone"],
+  "country": ["država", "paese", "Land", "pays"],
   "Venue not specified": ["Kraj ni naveden", "Località non indicata", "Ort nicht angegeben", "Lieu non précisé"],
 
   /* Disciplines */

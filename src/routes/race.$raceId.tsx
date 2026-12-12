@@ -235,7 +235,7 @@ function RacePage() {
         <dl className="grid gap-4 rounded-xl border p-5 sm:grid-cols-2">
           <div><dt className="text-sm text-muted-foreground">{t.dates}</dt><dd>{date(race.date)}{race.enddate && race.enddate !== race.date ? ' – ' + date(race.enddate) : ''}</dd></div>
           <div><dt className="text-sm text-muted-foreground">{t.location}</dt><dd>{racePlace(race.place, lang)} · {countryLabel(race.countryCode, race.country, lang)}</dd>
-            <p className="mt-1 text-xs text-muted-foreground">{t.mapPosition(race.lat != null && race.lon != null ? `${Number(race.lat).toFixed(4)}, ${Number(race.lon).toFixed(4)} (${race.precision || t.approximate})` : t.notEstablished)}</p>
+            <p className="mt-1 text-xs text-muted-foreground">{t.mapPosition(race.lat != null && race.lon != null ? `${Number(race.lat).toFixed(4)}, ${Number(race.lon).toFixed(4)} (${race.precision ? tr(race.precision, lang) : t.approximate})` : t.notEstablished)}</p>
             <a className="text-sm text-sky-700 underline" href={withLang(raceMapUrl(race.id, raceYear(race), calendarUrl), lang)}>{t.onMap}</a></div>
           <div><dt className="text-sm text-muted-foreground">{t.eligibility}</dt><dd>{raceConfirmation(race.confirmation, lang) || t.notConfirmed}</dd></div>
           <div><dt className="text-sm text-muted-foreground">{t.category}</dt><dd>{raceCategory(race.sex, lang)}</dd></div>
@@ -253,7 +253,7 @@ function RacePage() {
         <RaceEntryGuide race={race} />
         <section className="rounded-xl border p-4"><h2 className="text-base font-semibold">{t.guideTitle}</h2><p className="mt-1 text-sm text-muted-foreground">{t.guideText}</p><RaceSourceLinks raceId={race.id} /></section>
         <p className="font-mono text-xs text-muted-foreground">ID: {race.id}</p>
-        <div className="mt-7 border-t pt-5"><Link to="/report" search={{ raceId: race.id, raceName: race.name, ...langSearch(lang) }} className="inline-flex rounded-lg border border-amber-300 bg-amber-50 px-4 py-2.5 text-sm font-semibold text-amber-900 hover:bg-amber-100">{t.report}</Link></div>
+        <div className="mt-7 border-t pt-5"><Link to="/report" search={{ raceId: race.id, raceName: displayRaceName(race.name), ...langSearch(lang) }} className="inline-flex rounded-lg border border-amber-300 bg-amber-50 px-4 py-2.5 text-sm font-semibold text-amber-900 hover:bg-amber-100">{t.report}</Link></div>
       </>}
     </article>
   </main>;
