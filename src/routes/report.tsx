@@ -4,14 +4,13 @@ import { useState, type FormEvent } from 'react';
 import { AlertTriangle, ArrowLeft, ExternalLink, Github } from 'lucide-react';
 import { REPORT_TYPES, type ReportType } from '@/lib/issue-report';
 
-type ReportSearch = { raceId?: string; raceName?: string; kind?: ReportType };
+type ReportSearch = { raceId?: string; raceName?: string };
 const GITHUB_NEW_ISSUE = 'https://github.com/oskarberlec-maker/young-peloton/issues/new';
 
 export const Route = createFileRoute('/report')({
   validateSearch: (search: Record<string, unknown>): ReportSearch => ({
     ...(typeof search['raceId'] === 'string' && search['raceId'].length <= 180 ? { raceId: search['raceId'] } : {}),
     ...(typeof search['raceName'] === 'string' && search['raceName'].length <= 200 ? { raceName: search['raceName'] } : {}),
-    ...(REPORT_TYPES.includes(search['kind'] as ReportType) ? { kind: search['kind'] as ReportType } : {}),
   }),
   head: () => ({
     meta: [
@@ -25,10 +24,10 @@ export const Route = createFileRoute('/report')({
 });
 
 function ReportPage() {
-  const { raceId = '', raceName = '', kind: initialKind = 'Wrong date' } = Route.useSearch();
+  const { raceId = '', raceName = '' } = Route.useSearch();
   const [id, setId] = useState(raceId);
   const [name, setName] = useState(raceName);
-  const [kind, setKind] = useState<ReportType>(initialKind);
+  const [kind, setKind] = useState<ReportType>('Wrong date');
   const [description, setDescription] = useState('');
   const [proofUrl, setProofUrl] = useState('');
 
