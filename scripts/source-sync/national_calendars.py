@@ -30,7 +30,7 @@ import html
 import json
 import re
 from collections import defaultdict
-from urllib.parse import urlencode, urljoin, urlsplit, parse_qs
+from urllib.parse import urlencode, urljoin, urlsplit, parse_qs, parse_qsl
 
 from core import canonical, normalized, validate
 
@@ -597,12 +597,39 @@ READERS = (FCI(), RFEC(), CyclingVlaanderen(), KNWU(), SwissCycling(), BelgianCy
            *(SpanishRegion(*region) for region in SPANISH_REGIONS))
 
 
-def covered(url):
-    """The reader whose whole calendar this stored source URL is, if any."""
+def covered(url, events=None):
+    """The reader whose whole calendar this stored source URL is, if any.
+
+    With `events` (from event_sources), an event page that a national reader
+    listed in this run's calendar is covered too: the calendar already gives
+    its date and categories, so it is not a missing reader.
+    """
     for reader in READERS:
         if hasattr(reader, 'covers') and reader.covers(url):
             return reader.name
-    return None
+    return (events or {}).get(event_key(url))
+
+
+def event_key(url):
+    """Compare event URLs regardless of parameter order, case of host and trailing slash."""
+    try:
+        p = urlsplit(url)
+    except ValueError:
+        return None
+    if not p.hostname:
+        return None
+    return (p.hostname.lower(), p.path.rstrip('/'), tuple(sorted(parse_qsl(p.query))))
+
+
+def event_sources(calendars):
+    """Source URL key -> reader name for every calendar entry read in this run."""
+    out = {}
+    for name, result in calendars.items():
+        for entry in result.get('entries', ()):
+            key = event_key(entry.get('sourceUrl', ''))
+            if key and key[1] not in ('', '/'):
+                out.setdefault(key, name)
+    return out
 
 
 # -------------------------------------------------------------------- fetching

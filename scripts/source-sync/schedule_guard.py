@@ -1,4 +1,11 @@
-"""Skip redundant scheduled scans after a complete live publication that day."""
+"""Skip redundant scheduled scans, but never let a delayed schedule starve the scan.
+
+GitHub runs scheduled workflows late (by 15-20 hours in December 2026), so a
+"once per local day" rule could leave almost two days without a scan: a run that
+finished just after midnight blocked every trigger until the next evening.
+A scheduled trigger now runs when the last complete live scan is either from an
+earlier local day or older than STALE_AFTER, and never within MIN_GAP of it.
+"""
 import datetime as dt
 import json
 import os
@@ -6,6 +13,8 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 LOCAL = ZoneInfo('Europe/Ljubljana')
+STALE_AFTER = dt.timedelta(hours=18)
+MIN_GAP = dt.timedelta(hours=6)
 
 
 def should_scan(event, status, now):
@@ -16,7 +25,10 @@ def should_scan(event, status, now):
         finished = dt.datetime.fromisoformat(status['lastRunAt'].replace('Z', '+00:00'))
         if finished.tzinfo is None or finished > now:
             return True
-        return finished.astimezone(LOCAL).date() != now.astimezone(LOCAL).date()
+        age = now - finished
+        if age < MIN_GAP:
+            return False
+        return finished.astimezone(LOCAL).date() != now.astimezone(LOCAL).date() or age >= STALE_AFTER
     except (KeyError, TypeError, ValueError, AttributeError):
         return True
 
@@ -31,7 +43,8 @@ def main():
         status = {}
     run = should_scan(os.environ.get('GITHUB_EVENT_NAME'), status, dt.datetime.now(dt.timezone.utc))
     message = ('Starting source scan.' if run else
-               'Skipped redundant scheduled scan: a complete live report was already published today (Europe/Ljubljana).')
+               'Skipped redundant scheduled scan: a complete live report was published recently '
+               '(same day in Europe/Ljubljana and less than 18 hours ago, or less than 6 hours ago).')
     print(message)
     if os.environ.get('GITHUB_OUTPUT'):
         with open(os.environ['GITHUB_OUTPUT'], 'a') as output:

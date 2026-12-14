@@ -23,7 +23,7 @@ from pdf_evidence import pdf_evidence
 from conflicts import reconcile
 from ffc_discovery import event_id as ffc_event_id, calendar_entries as ffc_entries, detail as ffc_detail, non_junior_detail
 from confirmations import edition as new_edition
-from national_calendars import read_calendars, fetch_details, plan as national_plan, covered as national_reader_for, READERS as NATIONAL_READERS
+from national_calendars import read_calendars, fetch_details, plan as national_plan, covered as national_reader_for, event_sources, READERS as NATIONAL_READERS
 from relevance import prune, protected
 
 from reporting import (review_category, coverage, review_reasons, review_issue, legacy_review_reasons, host_summaries,
@@ -51,6 +51,13 @@ def load_races():
         raise ValueError('Duplicate race IDs')
     return races
 
+
+
+def _canonical_or_none(value):
+    try:
+        return canonical(value) if value else None
+    except ValueError:
+        return None
 
 
 def run(args):
@@ -480,6 +487,13 @@ def run(args):
     counts['ffcEntriesAwaitingVerification'] = 0
     # Source-level review items, so one FFC event page is reported once.
     source_issues = {item['sourceUrl']: item for item in review if item.get('reasons')}
+    published_by_url = {}
+    for race in by_id.values():
+        if race['date'].startswith('2027-'):
+            for key in ('sourceUrl', 'updateSourceUrl'):
+                link = _canonical_or_none(race.get(key))
+                if link and race['id'] not in published_by_url.setdefault(link, []):
+                    published_by_url[link].append(race['id'])
     for url, candidates in ffc_candidates.items():
         details = current_sources.get(url, {}).get('ffcDetail')
         if not details:
@@ -494,6 +508,13 @@ def run(args):
             # Missing detail is not conflicting identity or proof of eligibility.
             item = {'sourceUrl': url, 'reason': 'FFC calendar entry awaits unambiguous U19 road detail verification',
                     'category': 'eligibility_unverified' if rec else 'detail_unavailable'}
+            # A page that already backs a published 2027 race needs a different decision:
+            # keep or withdraw that race, not "add it".
+            published = published_by_url.get(url)
+            if published:
+                item['reason'] = ('Published 2027 race: today the FFC detail page does not unambiguously confirm '
+                                  'a U19 road field (mixed or changed categories); check whether to keep it')
+                item['raceIds'] = published
             # "2027 dates but no reader" says the same thing less precisely: merge it.
             own = source_issues.get(url)
             if own is not None and own.get('category') == 'needs_reader_2027':
@@ -636,6 +657,7 @@ def run(args):
 
     # Whole national calendars: the 2027 records that no stored link points to.
     national_unmatched = []
+    national_events = {}
     state['nationalCalendars'] = previous.get('nationalCalendars', {})
     if not fixtures and not args.limit:
         try:
@@ -643,6 +665,7 @@ def run(args):
             for result in calendars.values():
                 fetch_details(fetcher, result['reader'], [e for e in result['entries'] if e['road'] and e['sexes']])
             national = national_plan(calendars, list(by_id.values()), now, new_edition)
+            national_events = event_sources(calendars)
         except Exception as e:  # a reader bug must not stop the daily scan
             review.append({'sourceUrl': 'https://www.youngpeloton.eu/', 'category': 'unsupported_or_changed',
                            'reason': 'National calendar stage failed: ' + str(e)[:200]})
@@ -775,15 +798,16 @@ def run(args):
         item['category'] = review_category(item)
     # Sources failing on several consecutive checks are retried weekly and listed
     # once in persistentFailures instead of every day in the review list.
-    # A stored link to a whole calendar that a national reader reads is not a reader gap.
+    # A stored link to a whole calendar that a national reader reads, or to an
+    # event page that reader listed today, is not a reader gap.
     covered_review = []
     for item in review:
-        reader_name = item['category'] == 'needs_reader_2027' and national_reader_for(item.get('sourceUrl', ''))
+        reader_name = item['category'] == 'needs_reader_2027' and national_reader_for(item.get('sourceUrl', ''), national_events)
         if reader_name:
             covered_review.append(item)
             rec = state['sources'].get(item['sourceUrl'])
             if rec and rec.get('lastCheckedAt') == now:
-                rec.update(needsReview=False, reviewReasons=[], nationalCalendar=reader_name)
+                rec.update(needsReview=False, reviewReasons=[], nationalCalendar=reader_name, nationalCalendarAt=now)
     review = [item for item in review if item not in covered_review]
     counts['coveredByNationalCalendar'] = len(covered_review)
     persistent, kept = [], []
