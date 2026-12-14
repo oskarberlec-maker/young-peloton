@@ -520,3 +520,29 @@ class NewRaces(unittest.TestCase):
         self.assertEqual((rfec['35336']['place'], rfec['35336']['region']), ('VALENCIA', 'ALICANTE'))
         cv = {e['eventId']: e for e in nc.CyclingVlaanderen().parse(CV_BODY, CV_URL)[0]}
         self.assertEqual((cv['15344']['place'], cv['15344']['region']), ('RETIE', 'Antwerpen'))
+
+
+class EventPagesCoveredByCalendar(unittest.TestCase):
+    """A Swiss/EJL event page whose race the national calendar listed today is not a reader gap."""
+    swiss = nc.SwissCycling()
+
+    def calendars(self):
+        entry = nc._entry(eventId='9667', name='GP Example', date='2027-04-10', sexes={'U19M'},
+                          sourceUrl='https://www.swiss-cycling.ch/de/veranstaltungen/kalender/?race=9667&discipline=strasse&complete_year=true')
+        ejl = nc._entry(eventId='330', name='Tartu tänavasõit', date='2027-05-01', sexes={'U19M', 'U19W'},
+                        sourceUrl='https://ejl.ee/voistlus/330')
+        return {'Swiss Cycling': {'reader': self.swiss, 'entries': [entry]}, 'EJL': {'reader': nc.EJL(), 'entries': [ejl]}}
+
+    def test_listed_event_pages_are_covered_in_any_parameter_order(self):
+        events = nc.event_sources(self.calendars())
+        self.assertEqual(nc.covered('https://www.swiss-cycling.ch/de/veranstaltungen/kalender/?discipline=strasse&race=9667&complete_year=true', events), 'Swiss Cycling')
+        self.assertEqual(nc.covered('https://ejl.ee/voistlus/330/', events), 'EJL')
+
+    def test_unlisted_pages_and_runs_without_calendars_stay_reader_gaps(self):
+        events = nc.event_sources(self.calendars())
+        self.assertIsNone(nc.covered('https://www.swiss-cycling.ch/de/veranstaltungen/kalender/?race=9999&discipline=strasse&complete_year=true', events))
+        self.assertIsNone(nc.covered('https://ejl.ee/voistlus/330'))
+        self.assertIsNone(nc.covered('not a url', events))
+
+    def test_whole_calendar_links_are_still_covered_without_events(self):
+        self.assertEqual(nc.covered('https://www.swiss-cycling.ch/de/veranstaltungen/kalender/?discipline=strasse&y=2027&complete_year=true'), 'Swiss Cycling')

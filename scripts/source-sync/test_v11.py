@@ -106,7 +106,7 @@ class Redirects(unittest.TestCase):
 
 
 class Pipeline(unittest.TestCase):
-    def scan(self, bodies, seeds=(), redirects=None):
+    def scan(self, bodies, seeds=(), redirects=None, extra_races=()):
         redirects = redirects or {}
         archive = {'id': 'inventory', 'name': 'Unrelated', 'date': '2026-01-01', 'enddate': '2026-01-01',
                    'countryCode': 'FR', 'sex': 'M', 'sourceUrl': PARENT}
@@ -118,7 +118,7 @@ class Pipeline(unittest.TestCase):
             return {'body': bodies[final].encode(), 'contentType': 'text/html', 'finalUrl': final,
                     'redirectedHost': final != url, 'httpStatus': 200}
         with tempfile.TemporaryDirectory() as folder:
-            with patch.object(run, 'load_races', return_value=[archive]), \
+            with patch.object(run, 'load_races', return_value=[archive, *extra_races]), \
                  patch.object(run, 'calendar_seeds', return_value=list(seeds)), \
                  patch.object(run, 'linked_source_catalogue', return_value=({}, {})), \
                  patch.object(run, 'excel_result_sources', return_value={}), \
@@ -139,6 +139,19 @@ class Pipeline(unittest.TestCase):
         self.assertEqual(report['reviewCategories'].get('needs_reader_2027', 0), 0)
         self.assertEqual((report['ffcNonJuniorEntries'], report['ffcEntriesAwaitingVerification']), (1, 1))
         self.assertEqual(report['confirmed2027Added'], 0)
+
+    def test_unverifiable_page_of_a_published_race_names_that_race(self):
+        cards = (f'<a class="organisation-titre" href="{URLS["paris-nice"]}"><div class="organisation-titre-discipline">Route</div>'
+                 f'<div class="organisation-titre-jours">Du 07/03/2027 au 14/03/2027</div><div class="organisation-titre-libelle">Paris-Nice</div></a>')
+        published = {'id': 'confirmed-2027-example', 'name': 'Paris-Nice', 'date': '2027-03-07', 'enddate': '2027-03-14',
+                     'countryCode': 'FR', 'sex': 'M', 'sourceUrl': URLS['paris-nice'], 'updateSourceUrl': URLS['paris-nice']}
+        report, _ = self.scan({PARENT: cards, URLS['paris-nice']: BODIES['paris-nice'].replace('HIS.2.0', '1.52.0')},
+                              extra_races=[published])
+        items = [item for item in report['review'] if item.get('sourceUrl') == URLS['paris-nice']
+                 and item.get('category') == 'eligibility_unverified']
+        self.assertEqual(len(items), 1)
+        self.assertEqual(items[0]['raceIds'], ['confirmed-2027-example'])
+        self.assertTrue(items[0]['reason'].startswith('Published 2027 race'))
 
     def test_empty_calendar_window_and_moved_seed_are_not_review_items(self):
         old = 'https://ffc-old.example/calendrier/?discipline=1&debut=17%2F12%2F2027&nbjours=14'

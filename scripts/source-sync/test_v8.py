@@ -34,6 +34,22 @@ class ScheduleTests(unittest.TestCase):
                               'lastRunAt': completed}, dt.datetime.fromisoformat(now)))
 
 
+class DelayedScheduleTests(unittest.TestCase):
+    """GitHub delayed the 04:17 UTC trigger to 19:39 and 22:44 on 2026-12-12."""
+    finished = {'mode': 'live', 'complete': True, 'lastRunAt': '2026-12-12T00:24:11Z'}
+
+    def test_stale_scan_on_the_same_local_day_runs_again(self):
+        self.assertTrue(should_scan('schedule', self.finished, dt.datetime.fromisoformat('2026-12-12T19:39:41+00:00')))
+
+    def test_recent_scan_on_the_same_day_still_skips(self):
+        self.assertFalse(should_scan('schedule', self.finished, dt.datetime.fromisoformat('2026-12-12T10:00:00+00:00')))
+
+    def test_no_back_to_back_scans_across_midnight(self):
+        report = {'mode': 'live', 'complete': True, 'lastRunAt': '2026-12-12T22:40:00Z'}
+        self.assertFalse(should_scan('schedule', report, dt.datetime.fromisoformat('2026-12-13T00:10:00+00:00')))
+        self.assertTrue(should_scan('workflow_dispatch', report, dt.datetime.fromisoformat('2026-12-13T00:10:00+00:00')))
+
+
 class HostFailureTests(unittest.TestCase):
     @patch('transport.time.sleep')
     def test_exhausted_timeouts_defer_host_but_not_another_host(self, sleep):

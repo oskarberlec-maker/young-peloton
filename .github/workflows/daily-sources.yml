@@ -2,9 +2,10 @@ name: Daily race source sync
 on:
   schedule:
     - cron: '17 4 * * *'
-    # Fallback triggers if GitHub delays/drops the primary scheduled event.
-    # The guard skips these after a complete live publication on the same day.
-    - cron: '47 6,8 * * *'
+    # Fallback triggers: GitHub delays scheduled events by many hours and drops
+    # some. Each skipped trigger costs ~15 s; schedule_guard.py runs a scan only
+    # when the last complete one is from an earlier day or over 18 hours old.
+    - cron: '47 7,10,13,16,19,22 * * *'
   workflow_dispatch:
   push:
     branches: [main]

@@ -75,7 +75,8 @@ def host_summaries(review, registry, sources, started_at, limit=25):
     gaps = defaultdict(lambda: {'sources': 0, 'races': set(), 'with2027Dates': 0})
     for url, record in sources.items():
         if (record.get('lastAttemptAt') != started_at or record.get('status') != 'ok' or record.get('supportedRecords')
-                or record.get('ffcCalendarEntries') or record.get('ffcNonJunior') or record.get('historicalOnly')):
+                or record.get('ffcCalendarEntries') or record.get('ffcNonJunior') or record.get('historicalOnly')
+                or record.get('nationalCalendarAt') == started_at):
             continue
         row = gaps[urlsplit(url).hostname or 'unknown']
         row['sources'] += 1
@@ -116,6 +117,8 @@ def coverage(registry, sources, races, started_at, skipped=None):
             outcome = 'calendarRead'
         elif record.get('ffcNonJunior'):
             outcome = 'nonJunior'
+        elif record.get('nationalCalendarAt') == started_at:
+            outcome = 'nationalCalendar'
         elif record.get('needsReview') or record.get('targetYearEvidence'):
             outcome = 'needsReaderOrReview'
         elif record.get('historicalOnly'):
