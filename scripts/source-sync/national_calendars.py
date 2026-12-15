@@ -504,10 +504,20 @@ class BelgianCycling:
 
     Read from the JSON feed its own calendar page loads (one Google sheet per season).
     Stage races are listed once per day.
+
+    The feed fills in only once the season's sheet goes live; before that the
+    federation publishes the season as a PDF on the calendar page. An empty feed
+    therefore means "not yet published", and a season PDF goes to manual review
+    (its multi-column layout is not read automatically).
     """
     name, country, adapter = 'Belgian Cycling', 'BE', 'national-calendar-belgian-cycling-v1'
     host = 'www.belgiancycling.be'
     SHEET = '1tb5eU28qhBTp293r6iSaeDZX2TeWSXfp50mqRQiHRP4'
+    PAGE = f'https://{host}/disciplines/weg/kalender/'
+    PDF_LINK = re.compile(r'href=["\']([^"\'<>\s]+\.pdf)["\']', re.I)
+
+    def __init__(self):
+        self.feed_empty, self.season_pdf = False, None
 
     def seeds(self):
         return [f'https://{self.host}/wp-json/belgiancycling/v1/results?' + urlencode(
@@ -518,7 +528,33 @@ class BelgianCycling:
         p = urlsplit(url)
         return p.hostname == self.host and p.path.rstrip('/') == '/disciplines/weg/kalender'
 
+    def season_document(self, body, url):
+        """The season's calendar PDF linked from the calendar page, if any."""
+        for href in self.PDF_LINK.findall(body):
+            link = urljoin(url, html.unescape(href))
+            p = urlsplit(link)
+            file = p.path.rsplit('/', 1)[-1].lower()
+            if (p.scheme == 'https' and p.hostname == self.host and re.search(r'kalender|calendrier', file)
+                    and re.search(rf'(?<!\d){YEAR}(?!\d)', file)):
+                return link
+        return None
+
+    def empty_season(self):
+        """Called when the reader found no entries: say why instead of reporting an empty calendar."""
+        if not self.feed_empty:
+            return None
+        review = []
+        if self.season_pdf:
+            review.append({'sourceUrl': self.season_pdf, 'category': 'pdf_2027_review',
+                           'reason': f'{self.name} published its {YEAR} road calendar only as a PDF; the season feed is '
+                                     'still empty. Compare its junior races (MJ/WJ, 1.14, 1.16 junior) with the calendar by hand'})
+        return {'unpublished': True, 'review': review}
+
     def parse(self, body, url):
+        if self.covers(url):
+            self.season_pdf = self.season_document(body, url)
+            return [], []
+        self.feed_empty, self.season_pdf = False, None
         rows = json.loads(body)
         if not isinstance(rows, list):
             raise ValueError('Belgian Cycling calendar feed is not a list')
@@ -536,8 +572,12 @@ class BelgianCycling:
                                   category=category, sexes=sexes, uci=bool(re.match(r'[MW]J\b', category)),
                                   road=str(row.get('discipline') or '').upper() == 'WEG',
                                   place=_text(str(row.get('location') or '')).title(), region='',
-                                  sourceUrl=f'https://{self.host}/disciplines/weg/kalender/', calendarUrl=url))
-        return entries, []
+                                  sourceUrl=self.PAGE, calendarUrl=url))
+        if entries:
+            return entries, []
+        # No row for this season: the sheet is not live yet. Look for the season PDF.
+        self.feed_empty = True
+        return [], [self.PAGE]
 
     @staticmethod
     def new_race_class(entry, sex):
@@ -675,6 +715,11 @@ def read_calendars(fetcher, readers=READERS, previous=None):
         unique = {}
         for entry in entries:
             unique.setdefault(entry['eventId'], entry)
+        if not unique and not errors and hasattr(reader, 'empty_season'):
+            notice = reader.empty_season()
+            if notice:
+                unpublished = unpublished or notice['unpublished']
+                review.extend(notice['review'])
         results[reader.name] = {'reader': reader, 'entries': list(unique.values()), 'pages': pages, 'errors': errors,
                                 'unpublished': unpublished and not unique}
         before = (previous.get(reader.name) or {}).get('entries', 0)

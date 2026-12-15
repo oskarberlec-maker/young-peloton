@@ -139,6 +139,45 @@ class Belgian(unittest.TestCase):
         self.assertTrue(reader.new_race_class(entries[2], 'U19W'))
         self.assertIn('start=2027-01-01', reader.seeds()[0])
 
+    PDF_2027 = 'https://www.belgiancycling.be/app/uploads/2026/12/KALENDER-2027-261210.pdf'
+    CALENDAR_PAGE = ('<a href="/app/uploads/2026/01/KALENDER-2026-260110.pdf">Kalender 2026</a>'
+                     '<a href="https://www.belgiancycling.be/app/uploads/2026/12/reglement-2027.pdf">Reglement</a>'
+                     f'<a href="{PDF_2027}">Kalender 2027</a>')
+
+    def read(self, feed, page=None):
+        reader = nc.BelgianCycling()
+        pages = {reader.seeds()[0]: json.dumps(feed)}
+        if page is not None:
+            pages[reader.PAGE] = page
+        return nc.read_calendars(Fetcher(pages), [reader], previous={'Belgian Cycling': {'entries': 0}})
+
+    def test_empty_feed_is_not_yet_published_and_the_season_pdf_goes_to_review(self):
+        results, review = self.read([], self.CALENDAR_PAGE)
+        result = results['Belgian Cycling']
+        self.assertEqual((result['entries'], result['pages'], result['errors']), ([], 2, []))
+        self.assertTrue(result['unpublished'])
+        self.assertEqual([(r['sourceUrl'], r['category']) for r in review], [(self.PDF_2027, 'pdf_2027_review')])
+        stats = nc.plan(results, [], NOW, edition)['stats']['Belgian Cycling']
+        self.assertTrue(stats['notYetPublished'])
+
+    def test_empty_feed_without_a_season_pdf_is_only_not_yet_published(self):
+        results, review = self.read([], '<a href="/app/uploads/2026/01/KALENDER-2026-260110.pdf">Kalender 2026</a>')
+        self.assertTrue(results['Belgian Cycling']['unpublished'])
+        self.assertEqual(review, [])
+
+    def test_unreadable_calendar_page_is_reported_not_hidden(self):
+        results, review = self.read([])
+        self.assertFalse(results['Belgian Cycling']['unpublished'])
+        self.assertIn('calendar page unavailable', review[0]['reason'])
+
+    def test_a_live_feed_does_not_fetch_the_calendar_page(self):
+        results, review = self.read(self.ROWS, self.CALENDAR_PAGE)
+        result = results['Belgian Cycling']
+        self.assertEqual((len(result['entries']), result['pages'], result['unpublished'], review), (4, 1, False, []))
+        # The reader keeps no state from an earlier empty run.
+        results, _ = self.read([], self.CALENDAR_PAGE)
+        self.assertTrue(results['Belgian Cycling']['unpublished'])
+
 
 class Estonia(unittest.TestCase):
     def test_road_races_only_continue_confirmed_races(self):
