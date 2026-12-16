@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { hasTranslation, raceNote, racePlace, savedChangeText, tr } from './translate';
 import { displayPlace, displayRaceName } from './race-name';
-import { DATE_HELP, DATE_LABEL, ELIGIBILITY_HELP, ELIGIBILITY_LABEL, dateStatus } from './race-status';
+import { DATE_HELP, DATE_LABEL, ELIGIBILITY_HELP, ELIGIBILITY_LABEL, OPEN_HELP, OPEN_LABEL, dateStatus } from './race-status';
 import { EXCEL_LEVEL_META } from './race-level-data';
 import { COUNTRY_REQUIREMENTS } from './country-requirements';
 import { browserLabels, getInstallGuidance, platformLabels, type InstallBrowser, type InstallPlatform } from './pwa-install';
@@ -20,7 +20,7 @@ describe('interface translations', () => {
   });
 
   it('covers confirmation labels, race levels and entry options', () => {
-    expect(missing([...Object.values(ELIGIBILITY_LABEL), ...Object.values(ELIGIBILITY_HELP), ...Object.values(DATE_LABEL), ...Object.values(DATE_HELP)])).toEqual([]);
+    expect(missing([...Object.values(ELIGIBILITY_LABEL), ...Object.values(ELIGIBILITY_HELP), ...Object.values(DATE_LABEL), ...Object.values(DATE_HELP), OPEN_LABEL, OPEN_HELP])).toEqual([]);
     expect(missing(Object.values(EXCEL_LEVEL_META).flatMap(m => [m.label, m.subtype, m.method, m.basis]).filter(x => !/^UCI \d/.test(x) || x.includes('Nations')))).toEqual([]);
     expect(missing([...ENTRY_OPTIONS.map(o => o.label), ...Object.values(RACE_ENTRY).map(e => e.details), ...REPORT_TYPES])).toEqual([]);
   });

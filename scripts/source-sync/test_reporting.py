@@ -12,7 +12,7 @@ from ffc_discovery import non_junior_detail
 from reporting import review_category
 from conflicts import reconcile
 from test_ffc_discovery import FIXTURES, PARENT
-from confirmations import CALENDAR
+from confirmations import CALENDAR, CALENDAR_WJ
 import run
 
 URLS = {
@@ -47,7 +47,7 @@ class Reporting(unittest.TestCase):
             self.assertEqual(non_junior_detail(Page(BODIES[key]), URLS[key])['code'], 'ME.1.PRO')
         # Paris-Nice is excluded by its UCI class, never by its famous name.
         self.assertIn('UCI WorldTour', non_junior_detail(Page(BODIES['paris-nice']), URLS['paris-nice'])['reason'])
-        self.assertIsNone(non_junior_detail(Page(BODIES['paris-nice'].replace('HIS.2.0', '1.52.0')), URLS['paris-nice']))
+        self.assertIsNone(non_junior_detail(Page(BODIES['paris-nice'].replace('HIS.2.0', '1.99.0')), URLS['paris-nice']))
         for body in (BODIES['faun'].replace('ME.1.PRO', 'MJ.1.1'),
                      BODIES['faun'].replace('Faun Drome Classic', 'Faun Drome Classic U19'),
                      BODIES['faun'] + '<p>Catégorie</p><p>Elite et Juniors</p>',
@@ -66,12 +66,12 @@ class Reporting(unittest.TestCase):
                         for key, url in URLS.items())
         # Paris-Nice stands for an event whose code names no category.
         bodies = {PARENT:cards, **{url:BODIES[key] for key,url in URLS.items()},
-                  URLS['paris-nice']:BODIES['paris-nice'].replace('HIS.2.0', '1.52.0')}
+                  URLS['paris-nice']:BODIES['paris-nice'].replace('HIS.2.0', '1.99.0')}
         cached, failed = False, False
         calls = []
         def get(fetcher, url, prev):
             calls.append(url)
-            if url == CALENDAR:
+            if url in (CALENDAR, CALENDAR_WJ):
                 return {'body':b'{"items":[]}'}
             if failed and url == URLS['faun']:
                 raise TimeoutError('timed out')

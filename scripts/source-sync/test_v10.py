@@ -128,7 +128,7 @@ class Pipeline(unittest.TestCase):
 
     def fetcher(self, pages, calls):
         def get(url, previous):
-            if url == run.CALENDAR:
+            if url in (run.CALENDAR, run.CALENDAR_WJ):
                 return {'body': b'{}'}
             calls.append(url)
             page = pages[url]

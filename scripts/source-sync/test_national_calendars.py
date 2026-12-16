@@ -473,12 +473,27 @@ class NewRaces(unittest.TestCase):
 
     def test_younger_master_and_school_events_are_not_added(self):
         cases = [rfec_entry('CAMPEONATO DE ESPAÑA ESCOLAR', '2027-07-04', category='CEDE · Alevin, Cadete, Junior'),
-                 rfec_entry('XXXVII TROFEO SOCIAL INTERCLUB (1º DIA)', '2027-01-16', category='1.25.5 · Elite, Junior, Master 30'),
-                 rfec_entry('TROFEO CADETES Y JUNIOR', '2027-05-01')]
+                 rfec_entry('TROFEO CADETES Y JUNIOR', '2027-05-01'),
+                 rfec_entry('COPA MASTER JUNIOR', '2027-05-08', category='1.25.5 · Elite, Junior, Master 30')]
         for case in cases:
             out = run_plan([case], [], nc.RFEC())
             self.assertEqual(out['newEditions'], [], case['name'])
             self.assertEqual(len(out['unmatched']), 1)
+
+    def test_juniors_with_adult_categories_become_a_labelled_open_race(self):
+        case = rfec_entry('XXXVII TROFEO SOCIAL INTERCLUB (1º DIA)', '2027-01-16', category='1.25.5 · Elite, Junior, Master 30')
+        out = run_plan([case], [], nc.RFEC())
+        new = out['newEditions'][0]['newEdition']
+        self.assertEqual((new['openRace'], new['bucket'], new['sex']), (1, 'confirmed', 'U19M'))
+        self.assertIn('every licensed rider can enter', new['status'])
+        # A U19-only class stays an ordinary race.
+        junior = run_plan([rfec_entry('TROFEO JUNIOR', '2027-05-01', category='1.14 · Junior')], [], nc.RFEC())
+        self.assertNotIn('openRace', junior['newEditions'][0]['newEdition'])
+        # A known 2026 race listed with adult categories keeps its link and gets the label.
+        old = race('ES-RFEC-9', 'XXXVI TROFEO SOCIAL INTERCLUB', '2026-01-17', country='ES', sex='M')
+        listed = rfec_entry('XXXVII TROFEO SOCIAL INTERCLUB', '2027-01-16', category='1.25.5 · Elite, Junior, Master 30')
+        linked = run_plan([listed], [old], nc.RFEC())['newEditions'][0]['newEdition']
+        self.assertEqual((linked['source2026Id'], linked['openRace']), ('ES-RFEC-9', 1))
 
     def test_belgian_plain_womens_class_needs_junior_in_the_name(self):
         reader = nc.CyclingVlaanderen()
@@ -498,7 +513,8 @@ class NewRaces(unittest.TestCase):
         out = run_plan([rfec_entry('VUELTA A CANTABRIA UCI', '2027-09-03', category='2.1.MJ · Junior', uci=True)], [], nc.RFEC())
         self.assertEqual((out['newEditions'], out['stats']['RFEC']['leftToUciCalendar']), ([], 1))
         women = run_plan([rfec_entry('CLASICA JAEN WOMAN', '2027-02-14', category='1.1 WJ · Junior fem.', sexes=('U19W',), uci=True)], [], nc.RFEC())
-        self.assertEqual(len(women['newEditions']), 1)
+        # The UCI Women Junior calendar reader owns UCI women's races too.
+        self.assertEqual((women['newEditions'], women['stats']['RFEC']['leftToUciCalendar']), ([], 1))
 
     def test_same_name_on_consecutive_days_is_one_race(self):
         out = run_plan([rfec_entry('CHALLENGE VUELTA AL PROVENIR DE EXTREMADURA JUNIOR', '2027-02-13', eid='1'),

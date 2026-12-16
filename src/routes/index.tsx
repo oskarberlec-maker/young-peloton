@@ -11,7 +11,7 @@ import { categoryIncludes, englishCategory, englishRaceType, englishConfirmation
 import { bundled2027, countryLabel, loadU19Races, niceDate, visibleRace, type RaceManifest, type U19Race } from '@/lib/u19-data';
 import { raceCategory, raceConfirmation, raceLevelText, raceNote, racePlace, raceType, tr } from '@/lib/translate';
 import { displayRaceName } from '@/lib/race-name';
-import { DATE_LABEL, ELIGIBILITY_LABEL, dateStatus, eligibilityStatus } from '@/lib/race-status';
+import { DATE_LABEL, ELIGIBILITY_LABEL, OPEN_LABEL, dateStatus, eligibilityStatus, isOpenRace } from '@/lib/race-status';
 import { RaceStatusBadges, RaceStatusLegend } from '@/components/RaceStatusBadges';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -305,7 +305,7 @@ function downloadCsv(races: U19Race[], lang: Lang) {
   const cols: [string, (r: U19Race) => string][] = [
     ['Race ID', r => r.id], ['Race', r => displayRaceName(r.name)], ['Country', r => countryLabel(r.countryCode, r.country, lang)], ['Location', r => racePlace(r.place, lang)],
     ['Date', r => r.date], ['End date', r => r.enddate], ['Category', r => raceCategory(r.sex, lang)], ['Type', r => raceType(r.type, lang)],
-    ['U19 status', r => raceConfirmation(r.confirmation, lang)], ['U19 label', r => t(ELIGIBILITY_LABEL[eligibilityStatus(r)])], ['Date label', r => t(DATE_LABEL[dateStatus(r)])],
+    ['U19 status', r => raceConfirmation(r.confirmation, lang)], ['U19 label', r => t(ELIGIBILITY_LABEL[eligibilityStatus(r)])], ['Field', r => isOpenRace(r) ? t(OPEN_LABEL) : ''], ['Date label', r => t(DATE_LABEL[dateStatus(r)])],
     ['Race level', r => raceLevelText(getRaceLevel(r), lang).label], ['Race sublevel', r => raceLevelText(getRaceLevel(r), lang).subtype],
     ['Level evidence type', r => raceLevelText(getRaceLevel(r), lang).method], ['Level basis', r => raceLevelText(getRaceLevel(r), lang).basis], ['Race state', r => t(r.state === 'cancelled' ? 'Cancelled' : r.state === 'merged' ? 'Merged / archived' : 'Active')], ['Notice', r => raceNote(r.status, lang)],
     ['Entry method', r => entryLabel(r, t)], ['Entry evidence', r => getRaceEntry(r)?.sourceUrl || ''], ['Source', r => r.sourceUrl], ['U19 evidence', r => r.proofUrl || r.sourceUrl],

@@ -12,7 +12,7 @@ def junior_code(value):
     # A UCI junior class may carry a Nations Cup suffix ("WJ.1.1 NCUP").
     if re.fullmatch(r"(?:[12]\.14(?:\.0)?|MJ\.[12]\.(?:1|2|NCUP)(?:\.NCUP)?|3\.7[45](?:\.0)?)", code):
         sex = "U19M"
-    elif re.fullmatch(r"(?:[12]\.21(?:\.0)?|WJ\.[12]\.(?:1|2|NCUP)(?:\.NCUP)?)", code):
+    elif re.fullmatch(r"(?:[12]\.21(?:\.0)?|1\.35(?:\.0)?|WJ\.[12]\.(?:1|2|NCUP)(?:\.NCUP)?)", code):
         sex = "U19W"
     else:
         return None

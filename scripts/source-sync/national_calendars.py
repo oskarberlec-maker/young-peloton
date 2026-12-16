@@ -30,6 +30,7 @@ import html
 import json
 import re
 from collections import defaultdict
+from pathlib import Path
 from urllib.parse import urlencode, urljoin, urlsplit, parse_qs, parse_qsl
 
 from core import canonical, normalized, validate
@@ -46,6 +47,10 @@ NOT_U19_NAME = re.compile(r'\b(?:u ?1[0-7]|cadet[ea]?s?|kadete\w*|alevin\w*|infa
                           r'nieuwelingen|aspiranten|beloften|esordienti|allievi|giovanissimi|master\w*|'
                           r'veteran\w*|cicloturist\w*|cyclosportive|gran ?fondo|mtb|ciclocross|veldrit|pista|piste|'
                           r'talentsichtung\w*|trainingswedstrijd\w*|trainingsrennen)\b')
+# Adult categories in a calendar's category list: juniors then race in an open field.
+OPEN_FIELD = re.compile(r'\b(?:elite\w*|sub ?23|u ?23|seniors?|senioren|masters?|amateurs?|open|absolut[oa]s?)\b')
+OPEN_STATUS = ('New open race: juniors race together with riders of other categories, every licensed rider can enter; '
+               '2027 dates published in the official national federation calendar.')
 TIME_TRIAL_NAME = re.compile(r'\b(?:tijdrijden|tijdrit|cronometro|cronoscalata|contrarreloj|chrono)\b')
 # "… DIA 1", "… - DIA", "(1º DIA)": numbered days of one event.
 DAY_SUFFIX = re.compile(r'\s*[-–(]?\s*(?:\d+\s*[º°ª]?\s*)?\bdia\b(?:\s*\d+)?\s*\)?\s*$', re.I)
@@ -545,14 +550,42 @@ class BelgianCycling:
             return None
         review = []
         if self.season_pdf:
+            data = self.transcription()
+            changed = f' A new version replaced the transcribed one ({data["pdfUrl"]}); update data/belgian-calendar-{YEAR}.json.' if data else ''
             review.append({'sourceUrl': self.season_pdf, 'category': 'pdf_2027_review',
                            'reason': f'{self.name} published its {YEAR} road calendar only as a PDF; the season feed is '
-                                     'still empty. Compare its junior races (MJ/WJ, 1.14, 1.16 junior) with the calendar by hand'})
+                                     'still empty. Compare its junior races (MJ/WJ, 1.14, 1.16 junior) with the calendar by hand.' + changed})
         return {'unpublished': True, 'review': review}
+
+    def transcription(self):
+        """A hand transcription of the season PDF (data/belgian-calendar-YEAR.json), if one exists."""
+        path = Path(__file__).resolve().parent / 'data' / f'belgian-calendar-{YEAR}.json'
+        try:
+            return json.loads(path.read_text())
+        except (OSError, ValueError):
+            return None
+
+    def transcribed_entries(self, data):
+        entries = []
+        for i, row in enumerate(data.get('entries', ()), 1):
+            date, end, name = str(row.get('date', '')), str(row.get('enddate') or row.get('date', '')), _text(str(row.get('name', '')))
+            sex = row.get('sex')
+            if (not re.fullmatch(rf'{YEAR}-\d{{2}}-\d{{2}}', date) or not re.fullmatch(rf'{YEAR}-\d{{2}}-\d{{2}}', end)
+                    or end < date or not name or sex not in ('U19M', 'U19W')):
+                raise ValueError(f'Belgian calendar transcription row {i} is invalid')
+            entries.append(_entry(eventId=f'pdf{YEAR}-{i:03d}', name=name, date=date, enddate=end, discipline='WEG',
+                                  category=str(row.get('category', '')), sexes={sex}, uci=False, road=True,
+                                  place=_text(str(row.get('place', ''))), region='',
+                                  sourceUrl=data['pdfUrl'], calendarUrl=self.PAGE))
+        return entries
 
     def parse(self, body, url):
         if self.covers(url):
             self.season_pdf = self.season_document(body, url)
+            data = self.transcription() if self.season_pdf else None
+            if data and data.get('pdfUrl') == self.season_pdf:
+                # The feed is still empty, but this exact PDF was transcribed by hand.
+                return self.transcribed_entries(data), []
             return [], []
         self.feed_empty, self.season_pdf = False, None
         rows = json.loads(body)
@@ -582,7 +615,7 @@ class BelgianCycling:
     @staticmethod
     def new_race_class(entry, sex):
         # Interclub/national junior classes (1.14, 2.14, 1.16 junior) or UCI MJ/WJ.
-        return bool(re.search(r'\b[12]\.14\b|\b1\.16 \(JUNIOR\)|^[MW]J\b', entry['category']))
+        return bool(re.search(r'\b[12]\.14\b|\b1\.16\b.*\bJUNIORS?\b|\bJUNIORS?\b.*\b1\.16\b|^[MW]J\b', entry['category'], re.I))
 
     def needs_detail(self, entry):
         return False
@@ -809,6 +842,12 @@ def one_event(country, races):
     return all(_days(b['date'], a.get('enddate') or a['date']) in (0, 1) for a, b in zip(races, races[1:]))
 
 
+def open_field(entry):
+    """The calendar lists adult categories (elite, U23, masters, amateurs, open) next to the juniors."""
+    text = normalized(' '.join([entry.get('category') or '', *entry.get('groups', ())]))
+    return bool(OPEN_FIELD.search(text))
+
+
 def candidates(index, reader, entry, sex):
     return index.get((reader.country, sex, race_key(reader.country, entry['name'])), [])
 
@@ -946,6 +985,8 @@ def plan(results, races, now, edition):
                            officialEventId=f'{reader.country}-{id_prefix(reader)}-{entry["eventId"]}',
                            sourceLinks=sorted({entry['sourceUrl'], entry['calendarUrl']}),
                            status='2027 dates published in the official national federation calendar.')
+                if not reader.new_race_class(entry, sex) and open_field(entry):
+                    new.update(openRace=1, status=OPEN_STATUS.replace('New open race', 'Open race'))
                 additions.append({'newEdition': new, 'sourceUrl': entry['sourceUrl'], 'adapter': reader.adapter})
         editions = len(additions)
         additions += new_races(reader, unknown, races_2027, now, edition, stats, out)
@@ -1000,13 +1041,20 @@ def new_races(reader, unknown, races_2027, now, edition, stats, out):
             report(items, 'several calendar entries share this name; not added')
             continue
         first = items[0][0]
-        if first['uci'] and sex == 'U19M':
-            # The UCI men junior calendar reader owns these.
+        if first['uci']:
+            # The UCI junior calendar readers (men and women) own these.
             stats['leftToUciCalendar'] += 1
             continue
-        if NOT_U19_NAME.search(normalized(first['name'])) or not reader.new_race_class(first, sex):
+        open_race = False
+        if NOT_U19_NAME.search(normalized(first['name'])):
             report(items, 'junior road race not in Young Peloton; class or name does not show a U19-only race')
             continue
+        if not reader.new_race_class(first, sex):
+            # Not a U19-only class: listed only as an open race, labelled as such.
+            if not open_field(first) or getattr(reader, 'known_confirmed_only', False):
+                report(items, 'junior road race not in Young Peloton; class or name does not show a U19-only or open race')
+                continue
+            open_race = True
         if any(entry['enddate'] is None for entry, _, _ in items):
             stats['missingEndDate'] += 1
             continue
@@ -1046,7 +1094,9 @@ def new_races(reader, unknown, races_2027, now, edition, stats, out):
         new = edition(base, fields, first['sourceUrl'], now)
         new.update(officialEventId=official,
                    sourceLinks=sorted({entry['sourceUrl'] for entry, _, _ in items} | {first['calendarUrl']}),
-                   status='New race: 2027 dates published in the official national federation calendar.')
+                   status=OPEN_STATUS if open_race else 'New race: 2027 dates published in the official national federation calendar.')
+        if open_race:
+            new['openRace'] = 1
         additions.append({'newEdition': new, 'sourceUrl': first['sourceUrl'], 'adapter': reader.adapter})
         stats['newRaces'] += 1
     return additions

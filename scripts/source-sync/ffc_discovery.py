@@ -118,6 +118,27 @@ def explicit_junior_category(page, code):
     return None
 
 
+# Open fields (Annexe II labels, checked 2026-12-16): juniors start with riders of other categories.
+OPEN_FOR_ALL = re.compile(r'1\.52(?:\.0)?')         # "Contre-la-Montre pour toutes et tous"
+OPEN_WOMEN = re.compile(r'[12]\.34(?:\.0)?')        # "Femmes", only when the title names U19 / juniors
+OPEN_STATUS = {
+    'M/Ž': 'Open time trial for all riders, men and women of every category (FFC code 1.52 "Contre-la-Montre pour '
+           'toutes et tous"); 2027 date published on the FFC calendar.',
+    'U19W': 'Open women\'s race: U19 riders start with women of every other category (FFC class "Femmes"); '
+            '2027 dates published on the FFC calendar.',
+}
+
+
+def open_field(code, name):
+    """(sex, kind) for an FFC open field that U19 riders may enter, else None."""
+    code = re.sub(r'\s+', '.', code.strip()).upper()
+    if OPEN_FOR_ALL.fullmatch(code):
+        return 'M/Ž', 'Time trial'
+    if OPEN_WOMEN.fullmatch(code) and re.search(r'\b(?:u ?19|juniors?)\b', normalized(name)):
+        return 'U19W', 'Stage race' if code.startswith('2.') else 'Road race'
+    return None
+
+
 def detail(page, url, now):
     """Prove one header, metropolitan location, U19 road code, season and ID."""
     header = _event_header(page, url)
@@ -125,8 +146,11 @@ def detail(page, url, now):
         return None
     eid, code, i, name = header
     classification = junior_code(code)
+    opened = None if classification else open_field(code, name)
     if classification:
         sex, kind = classification
+    elif opened:
+        sex, kind = opened
     else:
         sex = explicit_junior_category(page, code)
         if not sex:
@@ -139,7 +163,7 @@ def detail(page, url, now):
     # A recognised junior code already establishes gender. A single age-only
     # category corroborates it; mixed or conflicting labels still require review.
     age_only = len(categories) == 1 and re.fullmatch(r'u[ -]?19|juniors?', normalized(categories[0]))
-    if categories and not (classification and age_only) and explicit_junior_category(page, '') != sex:
+    if categories and not opened and not (classification and age_only) and explicit_junior_category(page, '') != sex:
         return None
     if kind == 'Road race' and re.search(r'\bcontre[ -]la[ -]montre\b', normalized(name)):
         kind = 'Time trial'
@@ -162,4 +186,7 @@ def detail(page, url, now):
     if kind != 'Stage race' and fields['enddate'] != fields['date']:
         base['type'] = 'Stage race'
     validate(fields, base)
-    return {**edition(base, fields, url, now), 'officialEventId': 'FR-FFC-' + eid}
+    result = {**edition(base, fields, url, now), 'officialEventId': 'FR-FFC-' + eid}
+    if opened:
+        result.update(openRace=1, status=OPEN_STATUS[sex])
+    return result

@@ -21,6 +21,8 @@ export type U19Race = {
   levelSymbol?: ExcelLevelSymbol;
   liveLevel?: 'uci' | 'national' | 'regional';
   source2026Id?: string; uciClass?: string; sourceUpdatedAt?: string; updateSourceUrl?: string;
+  /** 1 when U19 riders start together with other categories (an open race anyone licensed can enter). */
+  openRace?: number;
 };
 export type RaceManifest = {
   year: number; asOf: string; sourceMeta: { total: number; cancelled: number; complete: boolean };

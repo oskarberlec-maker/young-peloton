@@ -12,8 +12,9 @@ import re
 from pathlib import Path
 import time
 from urllib.parse import urlsplit
-from confirmations import dates_only, edition, identity, CALENDAR
-from uci_discovery import calendar_entries, matching_2026_edition, confirmed_uci_detail, edition_from_uci_calendar
+from confirmations import dates_only, edition, identity, CALENDAR, CALENDAR_WJ
+from uci_discovery import (calendar_entries, matching_2026_edition, confirmed_uci_detail, edition_from_uci_calendar,
+                           women_race_known)
 from core import canonical, Page, normalized
 from catalogue import linked_source_catalogue, excel_result_sources
 from transport import Fetcher, DeferredSource, moved_resource, gone_redirect
@@ -546,6 +547,13 @@ def run(args):
                 review.append({'sourceUrl': url, 'reason': 'Conflicting official IDs for duplicate FFC event identity'})
                 counts['duplicatesSkipped'] += 1
                 continue
+            if details.get('openRace') and target['id'] in confirmed and not confirmed[target['id']].get('openRace'):
+                # The FFC page shows an open field: label the published race instead of questioning it.
+                before = dict(confirmed[target['id']])
+                confirmed[target['id']].update(openRace=1, status=details['status'])
+                history['changes'].append({'at': now, 'raceId': target['id'], 'sourceUrl': url,
+                                           'adapter': 'ffc-calendar-and-detail-v1', 'before': before,
+                                           'after': confirmed[target['id']]})
             # Reuse normal observation/conflict handling for an existing edition.
             observed = {'fields': fields, 'adapter': 'ffc-calendar-and-detail-v1'}
             changes, evidence = interpret_observation(target['id'], observed, url)
@@ -567,93 +575,103 @@ def run(args):
     calendar_verified = []
     championships_verified = set()
     if not fixtures and not args.limit:
-        try:
-            response = fetcher.get(CALENDAR, {})
-            candidates = calendar_entries(json.loads(response['body']))
-            counts['calendarCandidates2027'] = len(candidates)
-            counts['calendarVerified2027'] = 0
-            counts['calendarNewCandidates2027'] = 0
-            for candidate in candidates:
-                rid = candidate['id']
-                members = [race for known, race in by_id.items() if rid not in by_id and known.startswith(rid + '-')]
-                if members:
-                    # A championship already entered per junior category (e.g. uci-2027-81391-mj).
-                    # Its junior race days must stay inside the championship dates.
-                    counts['calendarChampionshipsKnown'] = counts.get('calendarChampionshipsKnown', 0) + 1
-                    if all(candidate['date'] <= race['date'] and race['enddate'] <= candidate['enddate'] for race in members):
-                        championships_verified.add(candidate['sourceUrl'])
-                    else:
-                        review.append({'sourceUrl': candidate['sourceUrl'], 'raceId': members[0]['id'], 'category': 'date_conflict',
-                                       'reason': f"UCI calendar now dates this championship {candidate['date']} to {candidate['enddate']}, "
-                                                 'outside the stored junior race dates; existing dates retained',
-                                       'evidence': [{'sourceUrl': candidate['sourceUrl'],
-                                                     'fields': {'date': candidate['date'], 'enddate': candidate['enddate']}}]})
-                    continue
-                if rid not in by_id:
-                    counts['calendarNewCandidates2027'] += 1
-                try:
-                    result = uci_responses.get(candidate['sourceUrl'])
-                    if isinstance(result, Exception):
-                        raise result
-                    if result is None:
-                        result = fetcher.get(candidate['sourceUrl'], {})
-                    if result.get('notModified'):
-                        # Cached full UCI validation is required, not just date observations.
-                        cached = previous.get('sources', {}).get(candidate['sourceUrl'], {}).get('uciDetail')
-                        if not cached or any(cached.get(k) != candidate.get(k) for k in ('name', 'date', 'enddate', 'countryCode')):
-                            raise ValueError('UCI cached detail cannot verify changed calendar; manual review required')
-                        detail = cached
-                    else:
-                        detail = None
-                    if result.get('redirectedHost'):
-                        raise ValueError('UCI competition detail redirected to a different resource')
-                    if not result.get('notModified') and result.get('contentType') != 'text/html':
-                        raise ValueError('UCI competition detail did not provide HTML')
-                    if not result.get('notModified'):
-                        detail = confirmed_uci_detail(result['body'].decode('utf-8', errors='replace'), candidate)
-                    if not detail:
-                        raise ValueError('UCI Men Junior calendar and competition detail do not agree on name, date, category or class')
-                    if candidate['sourceUrl'] in state['sources']:
-                        state['sources'][candidate['sourceUrl']]['uciDetail'] = {**detail, 'name': candidate['name'], 'countryCode': candidate['countryCode']}
-                    counts['calendarVerified2027'] += 1
-                    if rid in by_id:
-                        # Exact UCI competition ID resolves the edition even if its name
-                        # changed; do not silently rewrite a whole event from a calendar.
-                        race = by_id[rid]
-                        if not race['date'].startswith('2027-'):
-                            review.append({'sourceUrl': candidate['sourceUrl'], 'reason': 'Existing UCI ID belongs to a different year'})
-                            continue
-                        fields = {'date': detail['date'], 'enddate': detail['enddate']}
-                        calendar_verified.append({'raceId': rid, 'fields': fields, 'sourceUrl': candidate['sourceUrl']})
-                        if all(race.get(key) == value for key, value in fields.items()):
-                            continue
-                        already = [p for p in proposed if p['raceId'] == rid]
-                        if already:
-                            if any(p['fields'].get('date') != fields['date'] or p['fields'].get('enddate') != fields['enddate'] for p in already):
-                                review.append({'sourceUrl': candidate['sourceUrl'], 'reason': 'Contradictory UCI updates for one competition ID'})
-                            continue
-                        proposed.append({'raceId': rid, 'fields': fields, 'sourceUrl': candidate['sourceUrl'],
-                                         'adapter': 'uci-competition-v1',
-                                         'previousFields': {key: race.get(key) for key in fields}})
+        counts.update(calendarCandidates2027=0, calendarVerified2027=0, calendarNewCandidates2027=0,
+                      calendarKnownFromNationalCalendar=0, calendarChecked=True)
+        men_ids = set()
+        for category, calendar_url in (('MJ', CALENDAR), ('WJ', CALENDAR_WJ)):
+            try:
+                response = fetcher.get(calendar_url, {})
+                candidates = calendar_entries(json.loads(response['body']), category, men_ids)
+                if category == 'MJ':
+                    men_ids = {c['id'] for c in candidates}
+                counts['calendarCandidates2027'] += len(candidates)
+                detail_key = 'uciDetail' if category == 'MJ' else 'uciDetail' + category
+                for candidate in candidates:
+                    rid = candidate['id']
+                    base = re.match(r'uci-2027-\d+', rid).group(0)
+                    members = [race for known, race in by_id.items() if base not in by_id and known.startswith(base + '-')]
+                    if members:
+                        # A championship already entered per junior category (e.g. uci-2027-81391-mj).
+                        # Its junior race days must stay inside the championship dates.
+                        counts['calendarChampionshipsKnown'] = counts.get('calendarChampionshipsKnown', 0) + 1
+                        if all(candidate['date'] <= race['date'] and race['enddate'] <= candidate['enddate'] for race in members):
+                            championships_verified.add(candidate['sourceUrl'])
+                        else:
+                            review.append({'sourceUrl': candidate['sourceUrl'], 'raceId': members[0]['id'], 'category': 'date_conflict',
+                                           'reason': f"UCI calendar now dates this championship {candidate['date']} to {candidate['enddate']}, "
+                                                     'outside the stored junior race dates; existing dates retained',
+                                           'evidence': [{'sourceUrl': candidate['sourceUrl'],
+                                                         'fields': {'date': candidate['date'], 'enddate': candidate['enddate']}}]})
                         continue
-                    linked = matching_2026_edition(candidate, races)
-                    entry = edition_from_uci_calendar(candidate, detail, now, linked)
-                    new_editions.append({'newEdition': entry, 'sourceUrl': candidate['sourceUrl'],
-                                         'adapter': 'uci-calendar-and-detail-v1'})
-                except Exception as e:
-                    review.append({'sourceUrl': candidate['sourceUrl'], 'reason': str(e)[:250],
-                                   'raceId': rid})
-            counts['calendarChecked'] = True
-            # The championship detail page has no per-category reader; the calendar check above verifies it.
-            review[:] = [item for item in review if not (item.get('sourceUrl') in championships_verified
-                                                         and item.get('category') == 'needs_reader_2027')]
-            for url in championships_verified:
-                rec = state['sources'].get(url)
-                if rec and rec.get('lastCheckedAt') == now:
-                    rec.update(needsReview=False, reviewReasons=[], supportedRecords=max(1, rec.get('supportedRecords', 0)))
-        except Exception as e:
-            counts['calendarChecked'] = False
-            review.append({'sourceUrl': CALENDAR, 'reason': str(e)[:250]})
+                    if rid not in by_id and category != 'MJ' and women_race_known(candidate, by_id.values()):
+                        # A national calendar added this women's race before the WJ calendar was read.
+                        counts['calendarKnownFromNationalCalendar'] += 1
+                        continue
+                    if rid not in by_id:
+                        counts['calendarNewCandidates2027'] += 1
+                    try:
+                        result = uci_responses.get(candidate['sourceUrl'])
+                        if isinstance(result, Exception):
+                            raise result
+                        if result is None:
+                            result = fetcher.get(candidate['sourceUrl'], {})
+                            uci_responses[candidate['sourceUrl']] = result
+                        if result.get('notModified'):
+                            # Cached full UCI validation is required, not just date observations.
+                            cached = previous.get('sources', {}).get(candidate['sourceUrl'], {}).get(detail_key)
+                            if not cached or any(cached.get(k) != candidate.get(k) for k in ('name', 'date', 'enddate', 'countryCode')):
+                                raise ValueError('UCI cached detail cannot verify changed calendar; manual review required')
+                            detail = cached
+                        else:
+                            detail = None
+                        if result.get('redirectedHost'):
+                            raise ValueError('UCI competition detail redirected to a different resource')
+                        if not result.get('notModified') and result.get('contentType') != 'text/html':
+                            raise ValueError('UCI competition detail did not provide HTML')
+                        if not result.get('notModified'):
+                            detail = confirmed_uci_detail(result['body'].decode('utf-8', errors='replace'), candidate)
+                        if not detail:
+                            raise ValueError('UCI Men Junior calendar and competition detail do not agree on name, date, category or class')
+                        if candidate['sourceUrl'] in state['sources']:
+                            state['sources'][candidate['sourceUrl']][detail_key] = {**detail, 'name': candidate['name'], 'countryCode': candidate['countryCode']}
+                        counts['calendarVerified2027'] += 1
+                        if rid in by_id:
+                            # Exact UCI competition ID resolves the edition even if its name
+                            # changed; do not silently rewrite a whole event from a calendar.
+                            race = by_id[rid]
+                            if not race['date'].startswith('2027-'):
+                                review.append({'sourceUrl': candidate['sourceUrl'], 'reason': 'Existing UCI ID belongs to a different year'})
+                                continue
+                            fields = {'date': detail['date'], 'enddate': detail['enddate']}
+                            calendar_verified.append({'raceId': rid, 'fields': fields, 'sourceUrl': candidate['sourceUrl']})
+                            if all(race.get(key) == value for key, value in fields.items()):
+                                continue
+                            already = [p for p in proposed if p['raceId'] == rid]
+                            if already:
+                                if any(p['fields'].get('date') != fields['date'] or p['fields'].get('enddate') != fields['enddate'] for p in already):
+                                    review.append({'sourceUrl': candidate['sourceUrl'], 'reason': 'Contradictory UCI updates for one competition ID'})
+                                continue
+                            proposed.append({'raceId': rid, 'fields': fields, 'sourceUrl': candidate['sourceUrl'],
+                                             'adapter': 'uci-competition-v1',
+                                             'previousFields': {key: race.get(key) for key in fields}})
+                            continue
+                        linked = matching_2026_edition(candidate, races)
+                        entry = edition_from_uci_calendar(candidate, detail, now, linked)
+                        new_editions.append({'newEdition': entry, 'sourceUrl': candidate['sourceUrl'],
+                                             'adapter': 'uci-calendar-and-detail-v1'})
+                    except Exception as e:
+                        review.append({'sourceUrl': candidate['sourceUrl'], 'reason': str(e)[:250],
+                                       'raceId': rid})
+            except Exception as e:
+                counts['calendarChecked'] = False
+                review.append({'sourceUrl': calendar_url, 'reason': str(e)[:250]})
+        # The championship detail page has no per-category reader; the calendar check above verifies it.
+        review[:] = [item for item in review if not (item.get('sourceUrl') in championships_verified
+                                                     and item.get('category') == 'needs_reader_2027')]
+        for url in championships_verified:
+            rec = state['sources'].get(url)
+            if rec and rec.get('lastCheckedAt') == now:
+                rec.update(needsReview=False, reviewReasons=[], supportedRecords=max(1, rec.get('supportedRecords', 0)))
 
     # Whole national calendars: the 2027 records that no stored link points to.
     national_unmatched = []

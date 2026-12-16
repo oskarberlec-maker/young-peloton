@@ -7,6 +7,7 @@ from core import Page, extract, normalized, uci_dates, validate, walk_events, ev
 
 YEAR = '2027'
 CALENDAR = 'https://www.uci.org/api/calendar/upcoming?discipline=ROA&raceCategory=MJ&seasonId=100471&year=2027'
+CALENDAR_WJ = 'https://www.uci.org/api/calendar/upcoming?discipline=ROA&raceCategory=WJ&seasonId=100471&year=2027'
 
 def identity(race):
     return (normalized(race['name']), race.get('countryCode', ''), {'M':'U19M', 'Ž':'U19W'}.get(race.get('sex'), race.get('sex', '')))
