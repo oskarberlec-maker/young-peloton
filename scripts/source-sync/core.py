@@ -235,7 +235,10 @@ def read_uci(page, race, url):
         return None
     categories = {r.get('category') for d in props.get('schedule', {}).get('items', []) for r in d.get('races', [])}
     junior = 'Women Junior' if race.get('sex') in ('Ž', 'U19W') else 'Men Junior'
-    if junior not in categories:
+    # Like discovery: a page without any schedule is not a changed category (the
+    # junior calendars, checked daily, still list the race); a schedule without
+    # this junior category is.
+    if categories - {None} and junior not in categories:
         raise ValueError(f'UCI record no longer explicitly confirms {junior}')
     start, end = uci_dates(details.get('dates', ''))
     if klass not in ('1.1', '2.1', '1.Ncup', '2.Ncup'):
