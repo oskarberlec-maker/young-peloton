@@ -1,0 +1,22 @@
+{
+  "note": "Junior national and interclub road races transcribed by hand from the Belgian Cycling 2027 road calendar PDF (version 10 December 2026). Read only while the season feed is empty and the calendar page still links this exact PDF. UCI MJ/WJ races are left out: the UCI junior calendars cover them. Rows printed without their own date (continuation lines) were kept only where the 2026 edition fell on the same weekend. Where the 2027 race is the same event as a 2026 junior race, the 2026 federation name is used so the edition links to it (Korbeek-Lo, Zemst, Boezinge KVV Junioren (V) (W), Liège-Bastogne-Liège Junior Women). Krombeke (16 May) is left out: Cycling Vlaanderen already lists it as Krombeke, Blasiusstraat.",
+  "pdfUrl": "https://www.belgiancycling.be/app/uploads/2026/12/KALENDER-2027-261210.pdf",
+  "transcribedAt": "2026-12-16",
+  "entries": [
+    {"date": "2027-03-14", "name": "Motion Drives Classic - Denderhoutem", "category": "IC 1.14", "sex": "U19M", "place": "Denderhoutem"},
+    {"date": "2027-05-02", "name": "Korbeek-Lo", "category": "IC 1.14 BvB", "sex": "U19M", "place": "Korbeek-Lo"},
+    {"date": "2027-05-08", "name": "Liège-Bastogne-Liège Junior Women", "category": "junior 1.16 IC", "sex": "U19W", "place": "Liège"},
+    {"date": "2027-06-06", "name": "Muur Classic Geraardsbergen", "category": "IC 1.14 BvB", "sex": "U19M", "place": "Geraardsbergen"},
+    {"date": "2027-06-06", "name": "Boezinge KVV Junioren (V) (W)", "category": "1.16 (juniors)", "sex": "U19W", "place": "Boezinge"},
+    {"date": "2027-06-19", "name": "Romsée-Stavelot-Romsée", "category": "IC 1.14", "sex": "U19M", "place": "Romsée"},
+    {"date": "2027-06-20", "name": "Ledegem-Kemmel-Ledegem", "category": "IC 1.14", "sex": "U19M", "place": "Ledegem"},
+    {"date": "2027-07-25", "name": "Berg-Kampenhout", "category": "1.14 IC BvB", "sex": "U19M", "place": "Kampenhout"},
+    {"date": "2027-08-22", "name": "Ingelmunster", "category": "IC 1.14 BvB", "sex": "U19M", "place": "Ingelmunster"},
+    {"date": "2027-08-27", "enddate": "2027-08-29", "name": "Triptyque Ardennais", "category": "IC 2.14", "sex": "U19M", "place": ""},
+    {"date": "2027-09-05", "name": "Wuustwezel", "category": "IC 1.14", "sex": "U19M", "place": "Wuustwezel"},
+    {"date": "2027-09-11", "name": "Angreau-Honnelles", "category": "IC 1.14 CdB", "sex": "U19M", "place": "Angreau"},
+    {"date": "2027-09-12", "name": "Zemst", "category": "IC 1.14", "sex": "U19M", "place": "Zemst"},
+    {"date": "2027-09-26", "name": "Jemeppe", "category": "IC 1.14 CdB", "sex": "U19M", "place": "Jemeppe"},
+    {"date": "2027-10-10", "name": "Heule", "category": "1.16 (juniors)", "sex": "U19W", "place": "Heule"}
+  ]
+}

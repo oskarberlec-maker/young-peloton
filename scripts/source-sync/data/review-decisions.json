@@ -2,8 +2,29 @@
   {
     "sourceUrl": "https://competitions.ffc.fr/calendrier/competition/2027/4329440001/penn-ar-bed-bro-an-hirwazh/",
     "category": "date_conflict",
-    "evidence": ["2027-04-17/2027-04-18", "2027-04-24/2027-04-25"],
+    "evidence": [
+      "2027-04-17/2027-04-18",
+      "2027-04-24/2027-04-25"
+    ],
     "decision": "FFC lists 17-18 April, the UCI calendar 24-25 April: keep the UCI dates.",
     "decidedAt": "2026-11-30"
+  },
+  {
+    "sourceUrl": "https://data.swiss-cycling.ch/storage/attachments/race_discipline_category_series/14977/ranking_list_from_start_pdf/0/gp-ruebliland.pdf",
+    "category": "pdf_2027_review",
+    "decision": "2026 results PDF announces the 51st GP Rüebliland for 3-5 September 2027, the same dates as uci-2027-80069 from the UCI calendar: nothing to change.",
+    "decidedAt": "2026-12-16"
+  },
+  {
+    "sourceUrl": "https://hellenic-cycling.gr/wp-content/uploads/2026/09/ΑΓΩΝΙΣΤΙΚΟ-ΠΡΟΓΡΑΜΜΑ-ΕΟΠ-2026-εκδοση-3.0.pdf",
+    "category": "pdf_2027_review",
+    "decision": "The 2026 Hellenic calendar (version 3.0) mentions 2027 only for the 2026-2027 cyclo-cross season and championship; no 2027 junior road race.",
+    "decidedAt": "2026-12-16"
+  },
+  {
+    "sourceUrl": "https://competitions.ffc.fr/calendrier/competition/2027/C4101005058/prix-de-neuville-sain-classic-junior-u19/",
+    "category": "eligibility_unverified",
+    "decision": "FFC code 1.32.0 is \"U19\" in Annexe II (both sexes, no other category): a U19-only race. Keep the published men's race.",
+    "decidedAt": "2026-12-16"
   }
 ]

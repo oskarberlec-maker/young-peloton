@@ -57,6 +57,17 @@ describe('confirmed 2027 editions',()=>{
    expect(mergeConfirmed2027([],{schemaVersion:1,confirmed2027:{[fresh.id]:{...fresh,...patch}}})).toHaveLength(0);
   }
  });
+ it('accepts the women junior record of a competition with both junior fields',()=>{
+  const women={...race,id:'uci-2027-80539-wj',sex:'U19W',source2026Id:'',sourceUpdatedAt:'2026-12-16T00:00:00Z'};
+  const feed={schemaVersion:1,confirmed2027:{[women.id]:women}};
+  expect(mergeConfirmed2027([race],feed).map(r=>r.id)).toEqual([race.id,women.id]);
+  expect(mergeConfirmed2027([],{schemaVersion:1,confirmed2027:{'uci-2027-80539-xx':{...women,id:'uci-2027-80539-xx'}}})).toHaveLength(0);
+ });
+ it('keeps the open-race label and rejects other values',()=>{
+  const open={...race,id:'confirmed-2027-1234567890abcdef1234',openRace:1,source2026Id:'',sourceUpdatedAt:'2026-12-16T00:00:00Z'};
+  expect(mergeConfirmed2027([],{schemaVersion:1,confirmed2027:{[open.id]:open}})[0]!.openRace).toBe(1);
+  expect(mergeConfirmed2027([],{schemaVersion:1,confirmed2027:{[open.id]:{...open,openRace:'yes'}}})).toHaveLength(0);
+ });
 });
 
 // Produced by the Python reader from two real FFC event fragments.

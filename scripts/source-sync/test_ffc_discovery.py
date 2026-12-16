@@ -10,7 +10,7 @@ from unittest.mock import patch
 from core import Page
 from federation_calendar import FFCCalendar
 from ffc_discovery import calendar_entries, detail
-from confirmations import CALENDAR
+from confirmations import CALENDAR, CALENDAR_WJ
 import run
 
 FIXTURES = Path(__file__).parent / 'data/fixtures/ffc'
@@ -33,6 +33,24 @@ class NewFFC(unittest.TestCase):
             self.assertEqual(race['source2026Id'], '')
             self.assertIsNone(race['lat'])
             self.assertIn(race['name'], [row['name'] for row in ENTRIES])
+
+    def test_open_fields_are_labelled_open_races(self):
+        body = BODIES['brenne']
+        climb = detail(Page(body.replace('1.14.0', '1.52.0')), URLS['brenne'], NOW)
+        self.assertEqual((climb['sex'], climb['type'], climb['openRace']), ('M/Ž', 'Time trial', 1))
+        self.assertIn('pour toutes et tous', climb['status'])
+        women = detail(Page(body.replace('1.14.0', '1.34.0')), URLS['brenne'], NOW)
+        self.assertEqual((women['sex'], women['openRace']), ('U19W', 1))
+        self.assertIn("Open women's race", women['status'])
+        # A women's race whose title does not name U19 riders is not listed.
+        self.assertIsNone(detail(Page(body.replace('1.14.0', '1.34.0').replace('Classic Coeur de Brenne U19', 'Classic Coeur de Brenne')),
+                                 URLS['brenne'], NOW))
+        # "Femmes U19" is a U19-only class, not an open race.
+        junior_women = detail(Page(body.replace('1.14.0', '1.35.0')), URLS['brenne'], NOW)
+        self.assertEqual(junior_women['sex'], 'U19W')
+        self.assertNotIn('openRace', junior_women)
+        # A U19 code stays an ordinary race.
+        self.assertNotIn('openRace', detail(Page(body), URLS['brenne'], NOW))
 
     def test_website_feed_fixture_matches_reader_output(self):
         feed = json.loads((FIXTURES / 'expected-feed.json').read_text())
@@ -68,7 +86,7 @@ class NewFFC(unittest.TestCase):
         bodies = {PARENT: calendar, **{URLS[key]: BODIES[key].replace('1.14.0', code) for key in URLS}}
         cached = False
         def get(fetcher, url, prev):
-            if url == CALENDAR:
+            if url in (CALENDAR, CALENDAR_WJ):
                 return {'body': b'{"items": []}'}
             if cached and prev.get('hash'):
                 return {'notModified': True, 'httpStatus': 304}

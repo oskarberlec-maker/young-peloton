@@ -105,7 +105,10 @@ class Swiss(unittest.TestCase):
         self.assertFalse(rule(entries['9641'], 'U19M'))  # weekly training race
         self.assertFalse(rule(entries['9570'], 'U19M'))  # juniors ride with masters
         added = plan([(SWISS, list(entries.values()))], [])['newEditions']
-        self.assertEqual(sorted(a['newEdition']['name'] for a in added), ['GP RSC Aaretal', 'GP TICINO 2027'])
+        self.assertEqual(sorted(a['newEdition']['name'] for a in added), ['46. GP Osterhas', 'GP RSC Aaretal', 'GP TICINO 2027'])
+        # Juniors riding with masters: listed, but labelled as an open race.
+        self.assertEqual({a['newEdition']['name']: a['newEdition'].get('openRace') for a in added},
+                         {'46. GP Osterhas': 1, 'GP RSC Aaretal': None, 'GP TICINO 2027': None})
 
     def test_known_race_gets_its_2027_edition(self):
         entries = SWISS.parse(SWISS_PAGE, SWISS_URL)[0]
@@ -144,8 +147,9 @@ class Belgian(unittest.TestCase):
                      '<a href="https://www.belgiancycling.be/app/uploads/2026/12/reglement-2027.pdf">Reglement</a>'
                      f'<a href="{PDF_2027}">Kalender 2027</a>')
 
-    def read(self, feed, page=None):
+    def read(self, feed, page=None, transcription=None):
         reader = nc.BelgianCycling()
+        reader.transcription = lambda: transcription
         pages = {reader.seeds()[0]: json.dumps(feed)}
         if page is not None:
             pages[reader.PAGE] = page
@@ -177,6 +181,41 @@ class Belgian(unittest.TestCase):
         # The reader keeps no state from an earlier empty run.
         results, _ = self.read([], self.CALENDAR_PAGE)
         self.assertTrue(results['Belgian Cycling']['unpublished'])
+
+    def test_a_transcribed_season_pdf_is_read_while_the_feed_is_empty(self):
+        data = {'pdfUrl': self.PDF_2027, 'entries': [
+            {'date': '2027-06-06', 'name': 'Muur Classic Geraardsbergen', 'category': 'IC 1.14 BvB', 'sex': 'U19M'},
+            {'date': '2027-08-27', 'enddate': '2027-08-29', 'name': 'Triptyque Ardennais', 'category': 'IC 2.14', 'sex': 'U19M'},
+            {'date': '2027-06-06', 'name': 'Boezinge', 'category': '1.16 (juniors)', 'sex': 'U19W'}]}
+        results, review = self.read([], self.CALENDAR_PAGE, data)
+        result = results['Belgian Cycling']
+        self.assertEqual((len(result['entries']), result['unpublished'], review), (3, False, []))
+        muur, triptyque, boezinge = result['entries']
+        self.assertEqual((muur['sourceUrl'], muur['sexes'], muur['uci']), (self.PDF_2027, {'U19M'}, False))
+        self.assertEqual((triptyque['date'], triptyque['enddate']), ('2027-08-27', '2027-08-29'))
+        reader = result['reader']
+        self.assertTrue(all(reader.new_race_class(e, next(iter(e['sexes']))) for e in result['entries']))
+        self.assertFalse(reader.new_race_class({**boezinge, 'category': '1.16 (U17)'}, 'U19W'))
+        # The live feed always wins over the transcription.
+        results, _ = self.read(self.ROWS, self.CALENDAR_PAGE, data)
+        self.assertEqual(len(results['Belgian Cycling']['entries']), 4)
+
+    def test_a_newer_season_pdf_than_the_transcribed_one_goes_back_to_review(self):
+        data = {'pdfUrl': self.PDF_2027.replace('261210', '261101'), 'entries': [
+            {'date': '2027-06-06', 'name': 'Muur Classic Geraardsbergen', 'category': 'IC 1.14', 'sex': 'U19M'}]}
+        results, review = self.read([], self.CALENDAR_PAGE, data)
+        self.assertTrue(results['Belgian Cycling']['unpublished'])
+        self.assertEqual(review[0]['category'], 'pdf_2027_review')
+        self.assertIn('update data/belgian-calendar-2027.json', review[0]['reason'])
+
+    def test_the_stored_transcription_is_valid(self):
+        reader = nc.BelgianCycling()
+        data = reader.transcription()
+        entries = reader.transcribed_entries(data)
+        self.assertTrue(entries)
+        self.assertTrue(all(reader.new_race_class(e, next(iter(e['sexes']))) for e in entries))
+        with self.assertRaises(ValueError):
+            reader.transcribed_entries({'pdfUrl': self.PDF_2027, 'entries': [{'date': '2026-06-06', 'name': 'X', 'sex': 'U19M'}]})
 
 
 class Estonia(unittest.TestCase):

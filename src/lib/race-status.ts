@@ -31,6 +31,14 @@ export const DATE_HELP: Record<DateStatus, string> = {
   unconfirmed: 'The exact date is not confirmed. Check with the organiser before planning.',
 };
 
+/** An open race: U19 riders start together with riders of other categories. */
+export const OPEN_LABEL = 'Open race · all categories';
+export const OPEN_HELP = 'U19 riders start together with riders of other categories: every licensed rider can enter, not only juniors.';
+
+export function isOpenRace(race: Pick<U19Race, 'openRace'>): boolean {
+  return race.openRace === 1;
+}
+
 const DATE_NOT_CONFIRMED = new Set([
   'Date and U19 eligibility not confirmed', 'Date not confirmed', 'Race date not confirmed', 'U19 confirmed; date under review',
 ]);

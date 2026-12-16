@@ -77,13 +77,14 @@ export function mergeConfirmed2027(races: U19Race[], payload: unknown): U19Race[
   const ids = new Set(races.map(r=>r.id));
   const identities = new Set(races.filter(r=>r.date.startsWith('2027-')).map(key));
   for (const [id,r] of Object.entries(data.confirmed2027)) {
-    if (!r || typeof r !== 'object' || r.id !== id || !/^(uci-2027-\d+|confirmed-2027-[a-f0-9]{20})$/.test(id) || ids.has(id)) continue;
+    if (!r || typeof r !== 'object' || r.id !== id || !/^(uci-2027-\d+(?:-wj)?|confirmed-2027-[a-f0-9]{20})$/.test(id) || ids.has(id)) continue;
     const strings = ['name','place','countryCode','country','sex','type','confirmation','status','sourceUrl','proofUrl','resultUrl','bucket','state','precision','region','source2026Id','sourceUpdatedAt'] as const;
     if (strings.some(k=>typeof r[k] !== 'string' || r[k]!.length>1000 || /[<>\u0000-\u0008]/.test(r[k]!))) continue;
     if (!r.name || !/^[A-Z]{2}$/.test(r.countryCode) || !/^https?:\/\//.test(r.sourceUrl) || !isDate(r.date) || !isDate(r.enddate)
       || !r.date.startsWith('2027-') || !r.enddate.startsWith('2027-') || r.date>r.enddate
       || Date.parse(r.enddate)-Date.parse(r.date)>31*86400000 || Number.isNaN(Date.parse(r.sourceUpdatedAt!))) continue;
     if (r.state!=='active' || r.duplicate!==0 || r.bucket!=='confirmed' || typeof r.roadUnconfirmed!=='number') continue;
+    if (r.openRace!==undefined && r.openRace!==0 && r.openRace!==1) continue;
     if ((r.lat!==null && (typeof r.lat!=='number' || !Number.isFinite(r.lat) || Math.abs(r.lat)>90))
       || (r.lon!==null && (typeof r.lon!=='number' || !Number.isFinite(r.lon) || Math.abs(r.lon)>180))) continue;
     // The same race often arrives from both the UCI and a federation calendar under different spellings.
