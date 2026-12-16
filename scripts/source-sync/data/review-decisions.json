@@ -26,5 +26,11 @@
     "category": "eligibility_unverified",
     "decision": "FFC code 1.32.0 is \"U19\" in Annexe II (both sexes, no other category): a U19-only race. Keep the published men's race.",
     "decidedAt": "2026-12-16"
+  },
+  {
+    "sourceUrl": "https://www.belgiancycling.be/app/uploads/2026/12/KALENDER-2027-261210.pdf",
+    "category": "pdf_2027_review",
+    "decision": "Junior races transcribed into data/belgian-calendar-2027.json (16 December 2026) and read by the Belgian Cycling reader; a newer PDF version is reported by the reader itself.",
+    "decidedAt": "2026-12-16"
   }
 ]

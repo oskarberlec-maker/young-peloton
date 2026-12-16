@@ -48,6 +48,15 @@ class Rules(unittest.TestCase):
         with self.assertRaises(ValueError):
             extract(uci_page(category='Women Junior'), 'text/html', RACE, url)
 
+    def test_a_page_without_a_schedule_keeps_its_calendar_dates(self):
+        import html
+        url = 'https://www.uci.org/competition-details/2027/ROA/80180'
+        props = {'competitionDetails': {'name': RACE['name'], 'dates': '06 May - 09 May 2027', 'venue': '',
+                                        'competitionClass': '2.1 - Stages'}, 'schedule': {'items': []}}
+        page = '<div data-component="CompetitionDetailsModule" data-props="' + html.escape(json.dumps(props), quote=True) + '"></div>'
+        women = {**RACE, 'id': 'uci-2027-80180', 'sex': 'U19W'}
+        self.assertEqual(extract(page, 'text/html', women, url)['fields']['date'], '2027-05-06')
+
     def test_upcoming_events_sidebar_is_not_race_date_evidence(self):
         sidebar = ('<ul><li><div class="callendar-item"><span>03.01.2027</span><p><a href="/k/1">CX</a></p>'
                    '<button><span></span></button></div><div class="callendar-details"><div class="well">x</div></div></li></ul>')
