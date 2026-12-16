@@ -33,6 +33,21 @@ class Rules(unittest.TestCase):
         race = {**RACE,'id':'uci-2027-81391-mj'}
         self.assertIsNone(extract(uci_page(klass='CC'), 'text/html', race, 'https://www.uci.org/competition-details/2027/ROA/81391'))
 
+    def test_national_championship_envelope_is_left_to_the_calendar_check(self):
+        url = 'https://www.uci.org/competition-details/2027/ROA/81863'
+        for sex in ('U19M', 'Ž'):
+            race = {**RACE, 'id': 'uci-2027-81863-' + ('mj' if sex == 'U19M' else 'wj'), 'sex': sex}
+            self.assertIsNone(extract(uci_page(klass='CN', category='Men Elite'), 'text/html', race, url))
+
+    def test_women_junior_records_need_the_women_junior_category(self):
+        url = 'https://www.uci.org/competition-details/2027/ROA/81168'
+        women = {**RACE, 'id': 'uci-2027-81168-wj', 'sex': 'U19W'}
+        self.assertEqual(extract(uci_page(category='Women Junior'), 'text/html', women, url)['fields']['date'], '2027-05-06')
+        with self.assertRaises(ValueError):
+            extract(uci_page(category='Men Junior'), 'text/html', women, url)
+        with self.assertRaises(ValueError):
+            extract(uci_page(category='Women Junior'), 'text/html', RACE, url)
+
     def test_upcoming_events_sidebar_is_not_race_date_evidence(self):
         sidebar = ('<ul><li><div class="callendar-item"><span>03.01.2027</span><p><a href="/k/1">CX</a></p>'
                    '<button><span></span></button></div><div class="callendar-details"><div class="well">x</div></div></li></ul>')

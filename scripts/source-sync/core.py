@@ -215,8 +215,8 @@ def clean_venue(venue):
     return venue
 
 
-# World (CM) and continental (CC) championships: one record per junior category.
-CHAMPIONSHIP_CLASSES = ('CM', 'CC')
+# World (CM), continental (CC) and national (CN) championships: one record per junior category.
+CHAMPIONSHIP_CLASSES = ('CM', 'CC', 'CN')
 
 
 def read_uci(page, race, url):
@@ -228,14 +228,16 @@ def read_uci(page, race, url):
     # to an individual national-championship race or stage in the 2026 archive.
     if not race['id'].startswith('uci-2027-'):
         return None
-    categories = {r.get('category') for d in props.get('schedule', {}).get('items', []) for r in d.get('races', [])}
-    if 'Men Junior' not in categories:
-        raise ValueError('UCI record no longer explicitly confirms Men Junior')
-    start, end = uci_dates(details.get('dates', ''))
     klass = details.get('competitionClass', '').split(' - ')[0]
     if klass in CHAMPIONSHIP_CLASSES:
-        # The competition dates span every category; junior race days are kept by hand.
+        # The competition dates span every category; junior race days are kept by hand
+        # and checked against the UCI junior calendars instead.
         return None
+    categories = {r.get('category') for d in props.get('schedule', {}).get('items', []) for r in d.get('races', [])}
+    junior = 'Women Junior' if race.get('sex') in ('Ž', 'U19W') else 'Men Junior'
+    if junior not in categories:
+        raise ValueError(f'UCI record no longer explicitly confirms {junior}')
+    start, end = uci_dates(details.get('dates', ''))
     if klass not in ('1.1', '2.1', '1.Ncup', '2.Ncup'):
         raise ValueError('UCI class changed outside supported junior classes')
     fields = {'date': start, 'enddate': end, 'name': details['name'], 'liveLevel': 'uci', 'uciClass': klass}

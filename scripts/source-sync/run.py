@@ -24,7 +24,7 @@ from pdf_evidence import pdf_evidence
 from conflicts import reconcile
 from ffc_discovery import event_id as ffc_event_id, calendar_entries as ffc_entries, detail as ffc_detail, non_junior_detail
 from confirmations import edition as new_edition
-from national_calendars import read_calendars, fetch_details, plan as national_plan, covered as national_reader_for, event_sources, READERS as NATIONAL_READERS
+from national_calendars import read_calendars, fetch_details, plan as national_plan, covered as national_reader_for, event_sources, READERS as NATIONAL_READERS, tidy_new_races
 from relevance import prune, protected
 
 from reporting import (review_category, coverage, review_reasons, review_issue, legacy_review_reasons, host_summaries,
@@ -753,6 +753,8 @@ def run(args):
         added_ids.add(race['id'])
         history['changes'].append({'at': now, 'raceId': race['id'], 'sourceUrl': item['sourceUrl'], 'adapter': item['adapter'], 'before': None, 'after': race})
     counts['confirmed2027Added'] = added
+    # Races added by earlier runs under older name rules (type, non-competitive rides).
+    counts['newRacesTidied'] = len(tidy_new_races(confirmed, now, history))
 
     # A source-wide template change should not rewrite many races at once.
     from collections import Counter

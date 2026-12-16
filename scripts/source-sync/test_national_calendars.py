@@ -394,6 +394,40 @@ class Cleanup(unittest.TestCase):
         self.assertEqual(result['byReason'], {'results_page': 1})
 
 
+class TidyNewRaces(unittest.TestCase):
+    def test_types_and_non_competitive_rides_are_corrected(self):
+        base = {'countryCode': 'ES', 'sex': 'U19M', 'state': 'active', 'sourceUrl': 'https://fccv.es/x'}
+        confirmed = {
+            'a': {**base, 'id': 'a', 'name': 'CAMPEONATO CYL CRI', 'date': '2027-04-11', 'enddate': '2027-04-11',
+                  'type': 'Road race', 'status': 'New open race: x', 'openRace': 1},
+            'b': {**base, 'id': 'b', 'name': 'X PRUEBA CARRETERA BUSCASTELL', 'date': '2027-03-14', 'enddate': '2027-03-14',
+                  'type': 'Stage race', 'status': 'New open race: x', 'openRace': 1},
+            'c': {**base, 'id': 'c', 'name': 'MARCHA DE LA RIBERA', 'date': '2027-09-12', 'enddate': '2027-09-12',
+                  'type': 'Road race', 'status': 'New open race: x', 'openRace': 1},
+            'd': {**base, 'id': 'd', 'name': 'VUELTA JUNIOR', 'date': '2027-05-01', 'enddate': '2027-05-03',
+                  'type': 'Stage race', 'status': 'New race: x'},
+            'f': {**base, 'id': 'f', 'name': 'CHALLENGE PLA DE MALLORCA 2027 - ETAPA 3', 'date': '2027-05-29', 'enddate': '2027-05-29',
+                  'type': 'Stage race', 'status': 'New open race: x', 'openRace': 1},
+            'e': {**base, 'id': 'e', 'name': 'MARCHA JUNIOR', 'date': '2027-05-01', 'enddate': '2027-05-01',
+                  'type': 'Road race', 'status': '2027 dates published in the official national federation calendar.'},
+        }
+        history = {'changes': []}
+        changed = nc.tidy_new_races(confirmed, NOW, history)
+        self.assertEqual(sorted(changed), ['a', 'b', 'c'])
+        self.assertEqual((confirmed['a']['type'], confirmed['b']['type'], confirmed['d']['type'], confirmed['f']['type']),
+                         ('Time trial', 'Road race', 'Stage race', 'Stage race'))
+        self.assertNotIn('c', confirmed)
+        self.assertIn('e', confirmed)  # a continued 2026 race is not touched
+        self.assertEqual(len(history['changes']), 3)
+        self.assertEqual(nc.tidy_new_races(confirmed, NOW, history), [])
+
+    def test_one_day_entries_are_not_stage_races_and_rides_are_not_added(self):
+        reader = nc.RFEC()
+        out = run_plan([rfec_entry('X PRUEBA CARRETERA', '2027-03-14', category='2 · Elite, Junior'),
+                        rfec_entry('MARCHA CICLISTA DE LA RIBERA', '2027-09-12', category='1 · Elite, Junior', eid='2')], [], reader)
+        self.assertEqual([a['newEdition']['type'] for a in out['newEditions']], ['Road race'])
+
+
 if __name__ == '__main__':
     unittest.main()
 

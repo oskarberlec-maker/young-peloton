@@ -46,12 +46,15 @@ COUNTRY_NAMES = {'IT': 'Italija', 'ES': 'Španija', 'BE': 'Belgija', 'NL': 'Nizo
 NOT_U19_NAME = re.compile(r'\b(?:u ?1[0-7]|cadet[ea]?s?|kadete\w*|alevin\w*|infantil\w*|escolar\w*|principiant\w*|'
                           r'nieuwelingen|aspiranten|beloften|esordienti|allievi|giovanissimi|master\w*|'
                           r'veteran\w*|cicloturist\w*|cyclosportive|gran ?fondo|mtb|ciclocross|veldrit|pista|piste|'
-                          r'talentsichtung\w*|trainingswedstrijd\w*|trainingsrennen)\b')
+                          r'talentsichtung\w*|trainingswedstrijd\w*|trainingsrennen|marcha)\b')
 # Adult categories in a calendar's category list: juniors then race in an open field.
 OPEN_FIELD = re.compile(r'\b(?:elite\w*|sub ?23|u ?23|seniors?|senioren|masters?|amateurs?|open|absolut[oa]s?)\b')
 OPEN_STATUS = ('New open race: juniors race together with riders of other categories, every licensed rider can enter; '
                '2027 dates published in the official national federation calendar.')
-TIME_TRIAL_NAME = re.compile(r'\b(?:tijdrijden|tijdrit|cronometro|cronoscalata|contrarreloj|chrono)\b')
+TIME_TRIAL_NAME = re.compile(r'\b(?:tijdrijden|tijdrit|crono\w*|kronoeskalada|contrarreloj|contrarellotge|contrarrellotge|cri|'
+                             r'chrono|\w*zeitfahren|erlojupeko)\b')
+# A stage of a stage race listed as its own day ("… - ETAPA 3", "1. etapp").
+STAGE_NAME = re.compile(r'\b(?:etapa|etape|etappe|etapp|stage)\s*\d*\b|\betapa\d+\b')
 # "… DIA 1", "… - DIA", "(1º DIA)": numbered days of one event.
 DAY_SUFFIX = re.compile(r'\s*[-–(]?\s*(?:\d+\s*[º°ª]?\s*)?\bdia\b(?:\s*\d+)?\s*\)?\s*$', re.I)
 JUNIOR_WORDS = r'(?:juniors?|juniores|junioren|junior|jun|u19|mj|wj)'
@@ -1014,6 +1017,43 @@ def _overlaps(race, start, end):
     return race['date'] <= end and (race.get('enddate') or race['date']) >= start
 
 
+def race_kind(name, fields, numbered=False):
+    """Race type from the name and dates. A one-day entry is never a stage race,
+    whatever its class code (Spanish regional codes starting with 2 are not stage races)."""
+    if TIME_TRIAL_NAME.search(normalized(name)):
+        return 'Time trial'
+    if numbered or fields['date'] != fields['enddate'] or STAGE_NAME.search(normalized(name)):
+        return 'Stage race'
+    return 'Road race'
+
+
+def tidy_new_races(confirmed, now, history):
+    """Correct 2027 races that calendars added before the current name rules.
+
+    Only records created from a national calendar as new races are touched: a
+    corrected type, or removal of an open race that is not a race at all
+    (a non-competitive "marcha"). Returns the IDs changed.
+    """
+    changed = []
+    for rid, race in list(confirmed.items()):
+        if not race.get('status', '').startswith(('New race:', 'New open race:')):
+            continue
+        if race.get('openRace') and NOT_U19_NAME.search(normalized(race.get('name', ''))):
+            history['changes'].append({'at': now, 'raceId': rid, 'sourceUrl': race.get('sourceUrl', ''),
+                                       'adapter': 'national-calendar-tidy-v1', 'before': race, 'after': None})
+            del confirmed[rid]
+            changed.append(rid)
+            continue
+        kind = race_kind(race.get('name', ''), race, False)
+        if race.get('type') in ('Road race', 'Stage race') and kind != race['type']:
+            before = dict(race)
+            race['type'] = kind
+            history['changes'].append({'at': now, 'raceId': rid, 'sourceUrl': race.get('sourceUrl', ''),
+                                       'adapter': 'national-calendar-tidy-v1', 'before': before, 'after': race})
+            changed.append(rid)
+    return changed
+
+
 def new_races(reader, unknown, races_2027, now, edition, stats, out):
     """New 2027 races from calendar entries that match no known race at all.
 
@@ -1079,12 +1119,7 @@ def new_races(reader, unknown, races_2027, now, edition, stats, out):
                                   'reason': f'{reader.name} calendar race may duplicate an existing 2027 race; not added',
                                   'raceIds': sorted(r['id'] for r in twins)})
             continue
-        if TIME_TRIAL_NAME.search(normalized(name)):
-            kind = 'Time trial'
-        elif numbered or fields['date'] != fields['enddate'] or first['category'].lstrip('(').startswith('2'):
-            kind = 'Stage race'
-        else:
-            kind = 'Road race'
+        kind = race_kind(name, fields, numbered)
         official = f'{reader.country}-{id_prefix(reader)}-{first["eventId"]}'
         base = {'id': official, 'name': name, 'countryCode': reader.country,
                 'country': COUNTRY_NAMES.get(reader.country, reader.country), 'sex': sex, 'type': kind,
