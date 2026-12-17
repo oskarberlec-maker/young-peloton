@@ -32,5 +32,107 @@
     "category": "pdf_2027_review",
     "decision": "Junior races transcribed into data/belgian-calendar-2027.json (16 December 2026) and read by the Belgian Cycling reader; a newer PDF version is reported by the reader itself.",
     "decidedAt": "2026-12-16"
+  },
+  {
+    "sourceUrl": "https://competitions.ffc.fr/calendrier/competition/2027/5313079001/grand-prix-cycliste-de-marseille-la-marseillaise/",
+    "category": "eligibility_unverified",
+    "decision": "UCI Men Elite race (FFC code ME.1.1), marked cancelled (ANNULÉ) on the FFC page; not a junior race.",
+    "decidedAt": "2026-12-17"
+  },
+  {
+    "sourceUrl": "https://competitions.ffc.fr/calendrier/competition/2027/C4322314085/loudeac-hippodrome-u17-hf-u19-f/",
+    "category": "eligibility_unverified",
+    "decision": "U17 men and women with U19 women only: neither a U19-only race nor open to every category, so not listed under the open-race rule.",
+    "decidedAt": "2026-12-17"
+  },
+  {
+    "sourceUrl": "https://competitions.ffc.fr/calendrier/competition/2027/C5023029104/dun-le-palestel-tour-cadet-dunois-1ere-manche-13eme-mini-tour-creusois-u17-fille-u19-u23/",
+    "category": "eligibility_unverified",
+    "decision": "U17 (cadet) races with a women U19/U23 field: neither a U19-only race nor open to every category.",
+    "decidedAt": "2026-12-17"
+  },
+  {
+    "sourceUrl": "https://competitions.ffc.fr/calendrier/competition/2027/C4142015071/championnat-de-france-universiataire-clm-et-route/",
+    "category": "eligibility_unverified",
+    "decision": "French university championship: students only, not a U19 or open race.",
+    "decidedAt": "2026-12-17"
+  },
+  {
+    "sourceUrl": "https://competitions.ffc.fr/calendrier/competition/2027/C4142010024/course-en-ligne-handisport-veauchette/",
+    "category": "eligibility_unverified",
+    "decision": "Para-cycling (handisport) race; outside Young Peloton scope.",
+    "decidedAt": "2026-12-17"
+  },
+  {
+    "sourceUrl": "https://competitions.ffc.fr/calendrier/competition/2027/C4142010025/clm-handisport-veauchette/",
+    "category": "eligibility_unverified",
+    "decision": "Para-cycling (handisport) time trial; outside Young Peloton scope.",
+    "decidedAt": "2026-12-17"
+  },
+  {
+    "sourceUrl": "https://competitions.ffc.fr/calendrier/competition/2027/C4126248016/brm-du-diois-200-400-km/",
+    "category": "eligibility_unverified",
+    "decision": "Brevet de randonneurs (200-400 km), a non-competitive long-distance ride.",
+    "decidedAt": "2026-12-17"
+  },
+  {
+    "sourceUrl": "https://competitions.ffc.fr/calendrier/competition/2027/C5023029104/dun-le-palestel-1ere-manche-13eme-mini-tour-creusois-u17/",
+    "category": "needs_reader_2027",
+    "decision": "FFC page of the U17 Tour Cadet Dunois with a women U19/U23 field; read by the FFC reader, not a U19-only or open race.",
+    "decidedAt": "2026-12-17"
+  },
+  {
+    "sourceUrl": "https://competitions.ffc.fr/calendrier/competition/2027/C5023029104/dun-le-palestel-1ere-manche-13eme-mini-tour-creusois-u17-fille-u19-u23/",
+    "category": "needs_reader_2027",
+    "decision": "FFC page of the U17 Tour Cadet Dunois with a women U19/U23 field; read by the FFC reader, not a U19-only or open race.",
+    "decidedAt": "2026-12-17"
+  },
+  {
+    "sourceUrl": "https://belselesportief.be/",
+    "category": "needs_reader_2027",
+    "decision": "Club page: races for Elite Z/C, U23, juniors, women and interclub on 11-15 June 2027, day of the junior race not yet published; the Cycling Vlaanderen calendar will give it. Also lists a 28 Feb 2027 MTB tour and other club events.",
+    "decidedAt": "2026-12-17"
+  },
+  {
+    "sourceUrl": "https://www.cyclingmaldegemvzw.be/",
+    "category": "needs_reader_2027",
+    "decision": "Only 2027 dates are the Cycling4Live charity ride (Orihuela to Maldegem, 29 May - 13 June 2027), not a race.",
+    "decidedAt": "2026-12-17"
+  },
+  {
+    "sourceUrl": "https://bredenekoksijdeclassic.be/",
+    "category": "needs_reader_2027",
+    "decision": "19 March 2027: Bredene Koksijde Classic (UCI 1.Pro) and Youngster Coast Challenge (U23); no junior race.",
+    "decidedAt": "2026-12-17"
+  },
+  {
+    "sourceUrl": "https://www.elsy-jacobs.lu/",
+    "category": "needs_reader_2027",
+    "decision": "Elsy Jacobs women's race moves to 18-19 September 2027; the page names no junior or U19 race yet.",
+    "decidedAt": "2026-12-17"
+  },
+  {
+    "sourceUrl": "https://bulgaria.letapeseries.com/rules",
+    "category": "needs_reader_2027",
+    "decision": "L'Etape Bulgaria on 1 August 2027: The Race 102 km (age 18+ by 13 July) and The Ride 53 km (16+), timed, age groups from 16/18-39. A mass-participation event, not a junior race; candidate open race only if listed by hand.",
+    "decidedAt": "2026-12-17"
+  },
+  {
+    "sourceUrl": "https://netskraning.is/myvatnshringurinn/",
+    "category": "needs_reader_2027",
+    "decision": "Myvatnshringurinn on 29 May 2027, 42.2 km timed race in one public category (children 12-15 and adults; under-18 need a guardian). Open mass-participation race; candidate open race only if listed by hand.",
+    "decidedAt": "2026-12-17"
+  },
+  {
+    "sourceUrl": "https://www.granfondoriccione.com/regolamento-iscrizione/",
+    "category": "needs_reader_2027",
+    "decision": "Granfondo Riccione on 21 March 2027: youngest category is 'Junior 19-29'; no category for riders under 19.",
+    "decidedAt": "2026-12-17"
+  },
+  {
+    "sourceUrl": "https://www.fest.md/ro/evenimente/sport/campionatul-national-de-ciclism-sosea",
+    "category": "needs_reader_2027",
+    "decision": "Ticket-site page of the 2026 Moldovan road championships (20-21 June 2026); its only 2027 date belongs to an unrelated listing in the sidebar.",
+    "decidedAt": "2026-12-17"
   }
 ]

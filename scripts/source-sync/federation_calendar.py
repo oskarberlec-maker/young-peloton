@@ -129,15 +129,37 @@ def has_2027_dates(page):
     return has_year_dates(page, 2027)
 
 
+# Headings of lists of *other* events under a race page (tedbirvar.az "Digər tədbirlər").
+OTHER_EVENTS_HEADINGS = {normalized(h) for h in ('Digər tədbirlər', 'Other events', 'Related events', 'Similar events',
+                                                    'More events')}
+
+
+def _year_date_pattern(year):
+    year = re.escape(str(year))
+    return re.compile(r'\b' + year + r'-\d{2}-\d{2}\b|\b\d{1,2}[/.]\d{1,2}[/.]' + year +
+                      r'\b|\b\d{1,2}\s+[A-Za-zÀ-ÿ]+\s+' + year + r'\b')
+
+
+def _evidence_text(page):
+    import json
+    sidebar = set(getattr(page, 'sidebar_lines', set()))
+    for i, line in enumerate(page.lines):
+        if normalized(line).strip(' :') in OTHER_EVENTS_HEADINGS:
+            sidebar.update(range(i, len(page.lines)))
+            break
+    lines = [line for i, line in enumerate(page.lines) if i not in sidebar]
+    return '\n'.join(lines) + '\n' + json.dumps(page.ld) + '\n' + json.dumps(page.props)
+
+
 def has_year_dates(page, year):
     """Detect date-shaped evidence, never a bare footer/copyright year."""
-    import json
-    sidebar = getattr(page, 'sidebar_lines', set())
-    lines = [line for i, line in enumerate(page.lines) if i not in sidebar]
-    text = '\n'.join(lines) + '\n' + json.dumps(page.ld) + '\n' + json.dumps(page.props)
-    year = re.escape(str(year))
-    return bool(re.search(r'\b' + year + r'-\d{2}-\d{2}\b|\b\d{1,2}[/.]\d{1,2}[/.]' + year +
-                          r'\b|\b\d{1,2}\s+[A-Za-zÀ-ÿ]+\s+' + year + r'\b', text))
+    return bool(_year_date_pattern(year).search(_evidence_text(page)))
+
+
+def year_date_strings(page, year, limit=30):
+    """The distinct date strings of `year` a page shows, as a fingerprint of what it says."""
+    found = sorted({normalized(m.group(0)) for m in _year_date_pattern(year).finditer(_evidence_text(page))})
+    return found[:limit]
 
 
 def calendar_date_evidence(page, source_url):

@@ -394,6 +394,32 @@ class Cleanup(unittest.TestCase):
         self.assertEqual(result['byReason'], {'results_page': 1})
 
 
+class RenumberedSeriesStages(unittest.TestCase):
+    def test_the_anniversary_picks_between_two_2026_races_of_one_name(self):
+        a = race('ES-RFEC-33346-M', 'XL VOLTA LA MARINA 2026 - ETAPA 5', '2026-03-01', country='ES', sex='M')
+        b = race('ES-RFEC-34579-M', 'XL VOLTA LA MARINA 2026 - ETAPA 5', '2026-03-15', country='ES', sex='M')
+        out = run_plan([rfec_entry('XLI VOLTA LA MARINA 2027 - ETAPA 5', '2027-03-14')], [a, b], nc.RFEC())
+        self.assertEqual([e['newEdition']['source2026Id'] for e in out['newEditions']], ['ES-RFEC-34579-M'])
+        # Halfway between both: still a question for a person, with the entry shown.
+        out = run_plan([rfec_entry('XLI VOLTA LA MARINA 2027 - ETAPA 5', '2027-03-07')], [a, b], nc.RFEC())
+        self.assertEqual(out['newEditions'], [])
+        self.assertEqual(out['review'][0]['entry']['date'], '2027-03-07')
+
+
+class Edition2027(unittest.TestCase):
+    def test_finds_the_listed_2027_edition_of_a_2026_race(self):
+        old = race('BE-CV-13343', 'DANILITH NOKERE KOERSE (O)', '2026-03-14', country='BE', sex='M')
+        uci = {'id': 'uci-2027-80530', 'name': 'Danilith Nokere Koerse MJ', 'date': '2027-03-13', 'enddate': '2027-03-13',
+               'countryCode': 'BE', 'sex': 'U19M', 'duplicate': 0}
+        self.assertEqual(nc.edition_2027(old, [uci])['id'], 'uci-2027-80530')
+        self.assertIsNone(nc.edition_2027(old, [{**uci, 'sex': 'U19W'}]))
+        self.assertIsNone(nc.edition_2027(old, [{**uci, 'date': '2027-06-13', 'enddate': '2027-06-13'}]))
+        self.assertIsNone(nc.edition_2027(old, [{**uci, 'name': 'Omloop van het Houtland'}]))
+        linked = {**uci, 'name': 'Something else', 'source2026Id': 'BE-CV-13343'}
+        self.assertEqual(nc.edition_2027(old, [linked])['id'], 'uci-2027-80530')
+        self.assertIsNone(nc.edition_2027({**old, 'date': '2027-03-14'}, [uci]))
+
+
 class TidyNewRaces(unittest.TestCase):
     def test_types_and_non_competitive_rides_are_corrected(self):
         base = {'countryCode': 'ES', 'sex': 'U19M', 'state': 'active', 'sourceUrl': 'https://fccv.es/x'}

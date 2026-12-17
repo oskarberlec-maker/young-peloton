@@ -114,6 +114,26 @@ class Decisions(unittest.TestCase):
         self.assertEqual((len(open_items), acknowledged), (1, []))
         self.assertEqual(open_items[0]['decisionOutdated'], 'keep UCI dates')
 
+    def test_a_decided_organiser_page_returns_when_its_2027_dates_change(self):
+        decision = {'sourceUrl': 'https://club.example/', 'category': 'needs_reader_2027', 'decision': 'charity ride only'}
+        item = {'sourceUrl': 'https://club.example/', 'category': 'needs_reader_2027', 'dates2027': ['29 mei 2027']}
+        baselines = {}
+        self.assertEqual(apply_decisions([item], [decision], baselines)[0], [])
+        self.assertEqual(baselines, {'needs_reader_2027 https://club.example/': ['29 mei 2027']})
+        self.assertEqual(apply_decisions([item], [decision], baselines)[0], [])
+        changed = {**item, 'dates2027': ['12 juni 2027', '29 mei 2027']}
+        open_items, acknowledged = apply_decisions([changed], [decision], baselines)
+        self.assertEqual((open_items[0]['decisionOutdated'], open_items[0]['datesAtDecision'], acknowledged),
+                         ('charity ride only', ['29 mei 2027'], []))
+        # Without a baseline store (older callers) a decision stays as it was.
+        self.assertEqual(apply_decisions([changed], [decision])[0], [])
+
+    def test_page_date_strings_ignore_other_events(self):
+        from core import Page
+        from federation_calendar import year_date_strings
+        page = Page('<p>Wedstrijden 11 juni 2027 en 2027-06-15</p><h3>Other events</h3><p>4 March 2027</p>')
+        self.assertEqual(year_date_strings(page, 2027), ['11 juni 2027', '2027-06-15'])
+
     def test_delta_against_the_previous_run(self):
         previous = [{'sourceUrl': 'a', 'category': 'timeout'}, {'sourceUrl': 'b', 'category': 'redirected'}]
         current = [{'sourceUrl': 'a', 'category': 'timeout'}, {'sourceUrl': 'c', 'category': 'needs_reader_2027'},
@@ -179,6 +199,23 @@ class Pipeline(unittest.TestCase):
             report, state = self.scan(folder, state)
             self.assertNotIn(self.DEAD, state['sources'])
             self.assertEqual(report['sourceCleanup']['byReason'].get('gone'), 1)
+
+
+class WithdrawnFfcPages(unittest.TestCase):
+    URL = 'https://competitions.ffc.fr/calendrier/competition/2027/C4270041004/la-cyclo-sport-vesoul-test-chronometre/'
+
+    def test_a_gone_unlinked_ffc_page_is_no_longer_protected(self):
+        from relevance import protected, prune
+        gone = {'goneDays': 7, 'goneRedirect': True, 'observations': {}, 'ffcDetail': None}
+        self.assertFalse(protected(self.URL, {'races': set()}, gone, {}, {}, set()))
+        # Still protected: linked to a race, gave evidence, still discovered, or not gone.
+        self.assertTrue(protected(self.URL, {'races': {'FR-1'}}, gone, {}, {}, set()))
+        self.assertTrue(protected(self.URL, {'races': set()}, {**gone, 'had2027Evidence': True}, {}, {}, set()))
+        self.assertTrue(protected(self.URL, {'races': set()}, gone, {}, {self.URL: {}}, set()))
+        self.assertTrue(protected(self.URL, {'races': set()}, {}, {}, {}, set()))
+        registry = {self.URL: {'races': set(), 'primary': set(), 'secondary': set()}}
+        prune(registry, {self.URL: gone}, {}, gone={self.URL: {}})
+        self.assertEqual(registry, {})
 
 
 if __name__ == '__main__':

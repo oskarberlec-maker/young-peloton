@@ -188,7 +188,7 @@ def _fingerprint(item):
     return []
 
 
-def apply_decisions(review, decisions):
+def apply_decisions(review, decisions, baselines=None):
     """Move review items a person already decided out of the daily list.
 
     A decision names the source URL and category, and the conflicting dates or
@@ -207,6 +207,15 @@ def apply_decisions(review, decisions):
         if expected and expected != _fingerprint(item):
             open_items.append({**item, 'decisionOutdated': decision.get('decision', '')})
             continue
+        if not expected and baselines is not None and item.get('dates2027') is not None:
+            # A decision about a page's 2027 dates holds for those dates only: the
+            # first run after the decision records them, later changes reopen it.
+            key = f"{item.get('category')} {item.get('sourceUrl')}"
+            baseline = baselines.setdefault(key, sorted(item['dates2027']))
+            if baseline != sorted(item['dates2027']):
+                open_items.append({**item, 'decisionOutdated': decision.get('decision', ''),
+                                   'datesAtDecision': baseline})
+                continue
         acknowledged.append({'sourceUrl': item.get('sourceUrl'), 'category': item.get('category'),
                              'decision': decision.get('decision', ''), 'decidedAt': decision.get('decidedAt', '')})
     return open_items, acknowledged

@@ -19,12 +19,12 @@ from core import canonical, Page, normalized
 from catalogue import linked_source_catalogue, excel_result_sources
 from transport import Fetcher, DeferredSource, moved_resource, gone_redirect
 from discovery import edition_links
-from federation_calendar import calendar_seeds, FFCCalendar, calendar_links, has_2027_dates, has_year_dates, calendar_date_evidence, ffc_calendar_empty
+from federation_calendar import year_date_strings, calendar_seeds, FFCCalendar, calendar_links, has_2027_dates, has_year_dates, calendar_date_evidence, ffc_calendar_empty
 from pdf_evidence import pdf_evidence
 from conflicts import reconcile
 from ffc_discovery import event_id as ffc_event_id, calendar_entries as ffc_entries, detail as ffc_detail, non_junior_detail
 from confirmations import edition as new_edition
-from national_calendars import read_calendars, fetch_details, plan as national_plan, covered as national_reader_for, event_sources, READERS as NATIONAL_READERS, tidy_new_races
+from national_calendars import read_calendars, fetch_details, plan as national_plan, covered as national_reader_for, event_sources, READERS as NATIONAL_READERS, tidy_new_races, edition_2027
 from relevance import prune, protected
 
 from reporting import (review_category, coverage, review_reasons, review_issue, legacy_review_reasons, host_summaries,
@@ -143,7 +143,11 @@ def run(args):
     for race in races:
         known_names.setdefault(normalized(race['name']), []).append(race)
     # Revisit verified discovery links on every run, including when the parent returns 304.
-    discovery_registry = previous.get('discoveredSources', {})
+    # An FFC detail page linked to no race that has been gone for several checks was
+    # withdrawn or renamed on the FFC calendar (which lists the new page): stop it.
+    discovery_registry = {url: evidence for url, evidence in previous.get('discoveredSources', {}).items()
+                          if not (url in previous.get('goneSources', {}) and not evidence.get('raceIds')
+                                  and urlsplit(url).hostname == 'competitions.ffc.fr')}
     for url, evidence in discovery_registry.items():
         try:
             if canonical(url) != url or canonical(evidence['parent']) not in registry:
@@ -372,6 +376,7 @@ def run(args):
             for missing_id in sorted(set(prev.get('observations', {})) - set(observations)):
                 parse_errors.append({'raceId': missing_id, 'reason': 'Previously supported 2027 evidence is no longer present'})
             target_year = bool(page is not None and has_2027_dates(page))
+            record['dates2027'] = year_date_strings(page, 2027) if target_year else []
             had_target_evidence = had_2027_evidence(prev)
             historical = bool(page is not None and (re.search(r'(?<!\d)2026(?!\d)', url) or has_year_dates(page, 2026))
                               and not target_year and not supported and not had_target_evidence)
@@ -391,7 +396,13 @@ def run(args):
             reasons = [] if calendar_read else review_reasons(
                 target_year=target_year, supported=bool(supported), parse_errors=bool(parse_errors),
                 redirected=unread_redirect, had_2027=had_target_evidence, gone=gone)
-            known_edition = any(by_id.get(rid, {}).get('date', '').startswith('2027-') for rid in registry[url]['races'])
+            linked_2027 = [by_id[rid] for rid in registry[url]['races'] if by_id.get(rid, {}).get('date', '').startswith('2027-')]
+            known_edition = bool(linked_2027)
+            if record.get('ffcNonJunior') and linked_2027 and not any(
+                    _canonical_or_none(race.get(key)) == url for race in linked_2027 for key in ('sourceUrl', 'updateSourceUrl')):
+                # A non-U19 sibling event (elite Chrono des Nations next to the junior one)
+                # linked by name to a junior race that is verified from its own page.
+                known_edition = False
             if record.get('ffcNonJunior') and not (known_edition or supported or parse_errors or had_target_evidence or prev.get('ffcDetail')):
                 reasons = []
                 changed = False
@@ -830,6 +841,23 @@ def run(args):
                 rec.update(needsReview=False, reviewReasons=[], nationalCalendar=reader_name, nationalCalendarAt=now)
     review = [item for item in review if item not in covered_review]
     counts['coveredByNationalCalendar'] = len(covered_review)
+    # An organiser page whose 2026 races all already have a 2027 edition from an
+    # official calendar adds nothing a reader could verify: the edition is listed.
+    races_2027 = [r for r in by_id.values() if str(r.get('date', '')).startswith('2027-')] + list(confirmed.values())
+    covered_by_edition = []
+    for item in review:
+        if item['category'] != 'needs_reader_2027':
+            continue
+        linked = sorted(rid for rid in registry.get(item['sourceUrl'], {}).get('races', ())
+                        if str(by_id.get(rid, {}).get('date', '')).startswith('2026-'))
+        editions = [edition_2027(by_id[rid], races_2027) for rid in linked]
+        if linked and all(editions):
+            covered_by_edition.append(item)
+            rec = state['sources'].get(item['sourceUrl'])
+            if rec and rec.get('lastCheckedAt') == now:
+                rec.update(needsReview=False, reviewReasons=[], coveredBy2027Editions=sorted({e['id'] for e in editions}))
+    review = [item for item in review if item not in covered_by_edition]
+    counts['coveredBy2027Edition'] = len(covered_by_edition)
     persistent, kept = [], []
     for item in review:
         url = item.get('sourceUrl', '')
@@ -847,7 +875,14 @@ def run(args):
             persistent.append({'sourceUrl': url, 'category': 'not_checked_today', 'reason': str(rec.get('error') or ''),
                                'failingSince': rec.get('failingSince'), 'failedChecks': rec.get('failureDays'),
                                'removedAfterThisRun': False})
-    review, acknowledged = apply_decisions(kept, read_json(DECISIONS, []))
+    for item in kept:
+        if item.get('category') == 'needs_reader_2027' and 'dates2027' in state['sources'].get(item['sourceUrl'], {}):
+            item['dates2027'] = state['sources'][item['sourceUrl']]['dates2027']
+    decisions = read_json(DECISIONS, [])
+    baselines = {key: dates for key, dates in previous.get('decisionBaselines', {}).items()
+                 if any(f"{d.get('category')} {d.get('sourceUrl')}" == key for d in decisions if isinstance(d, dict))}
+    review, acknowledged = apply_decisions(kept, decisions, baselines)
+    state['decisionBaselines'] = baselines
     counts['persistentFailures'] = sorted(persistent, key=lambda item: item['sourceUrl'])
     counts['failingWeeklySources'] = sum(why == 'failingWeekly' for why in skipped.values())
     counts['goneSources'] = len(gone_sources)

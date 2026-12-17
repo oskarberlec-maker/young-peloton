@@ -108,9 +108,20 @@ def irrelevant_reason(url):
     return None
 
 
+def withdrawn_ffc_page(url, entry, record, discovered):
+    """An FFC 2027 detail page that is gone, linked to no race and never gave
+    evidence: the event was withdrawn or renamed on the FFC calendar."""
+    record = record or {}
+    return (urlsplit(url).hostname == 'competitions.ffc.fr' and url not in discovered
+            and not entry.get('races') and record.get('goneRedirect', record.get('goneDays', 0) > 0)
+            and not (record.get('observations') or record.get('had2027Evidence') or record.get('ffcDetail')))
+
+
 def protected(url, entry, record, race_dates, discovered, seeds):
     """Sources that can matter for 2027 are never dropped by a rule."""
-    if url in discovered or url in seeds or mentions_2027(url):
+    if url in seeds:
+        return True
+    if (url in discovered or mentions_2027(url)) and not withdrawn_ffc_page(url, entry, record, discovered):
         return True
     if any(race_dates.get(rid, '').startswith('2027-') for rid in entry.get('races', ())):
         return True

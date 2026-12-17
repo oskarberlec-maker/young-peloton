@@ -143,6 +143,21 @@ class Pipeline(unittest.TestCase):
         self.assertEqual((report['ffcNonJuniorEntries'], report['ffcEntriesAwaitingVerification']), (1, 1))
         self.assertEqual(report['confirmed2027Added'], 0)
 
+    def test_a_non_junior_sibling_event_linked_to_a_junior_race_is_excluded(self):
+        cards = (f'<a class="organisation-titre" href="{URLS["faun"]}"><div class="organisation-titre-discipline">Route</div>'
+                 f'<div class="organisation-titre-jours">Le 28/02/2027</div><div class="organisation-titre-libelle">Faun Drome Classic</div></a>')
+        # The junior race of the same name is verified from its own page; the elite page links to it by name only.
+        junior = {'id': 'uci-2027-79986', 'name': 'Faun Drome Classic', 'date': '2027-02-28', 'enddate': '2027-02-28',
+                  'countryCode': 'FR', 'sex': 'U19M', 'sourceUrl': 'https://www.uci.org/competition-details/2027/ROA/79986',
+                  'proofUrl': URLS['faun']}
+        report, _ = self.scan({PARENT: cards, URLS['faun']: ELITE}, extra_races=[junior])
+        self.assertFalse([i for i in report['review'] if i.get('sourceUrl') == URLS['faun']], report['review'])
+        self.assertEqual(report['ffcNonJuniorEntries'], 1)
+        # The same elite page as the race's own source is still a question.
+        own = {**junior, 'sourceUrl': URLS['faun'], 'updateSourceUrl': URLS['faun']}
+        report, _ = self.scan({PARENT: cards, URLS['faun']: ELITE}, extra_races=[own])
+        self.assertTrue([i for i in report['review'] if i.get('sourceUrl') == URLS['faun']])
+
     def test_a_published_race_whose_page_shows_an_open_womens_field_is_labelled(self):
         name = 'Paris-Nice Femmes U19'
         cards = (f'<a class="organisation-titre" href="{URLS["paris-nice"]}"><div class="organisation-titre-discipline">Route</div>'
