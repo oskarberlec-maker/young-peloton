@@ -957,10 +957,16 @@ def plan(results, races, now, edition):
                 elif len(in_window_26) > 1 and one_event(reader.country, in_window_26):
                     in_window_26 = sorted(in_window_26, key=lambda r: (r['date'], r['id']))[:1]
                 if len(in_window_26) > 1:
+                    # Two 2026 races under one name (a renumbered series stage): the
+                    # anniversary within a week decides, when the other is clearly further.
+                    gaps = sorted((abs(_days(_anniversary(r['date']), entry['date'])), r['id'], r) for r in in_window_26)
+                    if gaps[0][0] <= 7 and gaps[1][0] - gaps[0][0] >= 7:
+                        in_window_26 = [gaps[0][2]]
+                if len(in_window_26) > 1:
                     stats['ambiguous'] += 1
                     out['review'].append({'sourceUrl': entry['sourceUrl'], 'category': 'identity_conflict',
                                           'reason': f'{reader.name} calendar entry matches several known races; no 2027 edition added',
-                                          'raceIds': sorted(r['id'] for r in in_window_26)})
+                                          'raceIds': sorted(r['id'] for r in in_window_26), 'entry': review_entry(entry, sex)})
                     continue
                 if entry['uci']:
                     stats['leftToUciCalendar'] += 1
@@ -981,7 +987,7 @@ def plan(results, races, now, edition):
                     stats['ambiguous'] += 1
                     out['review'].append({'sourceUrl': entry['sourceUrl'], 'category': 'identity_conflict',
                                           'reason': f'{reader.name} calendar entry may duplicate an existing 2027 race; no edition added',
-                                          'raceIds': sorted(r['id'] for r in twins)})
+                                          'raceIds': sorted(r['id'] for r in twins), 'entry': review_entry(entry, sex)})
                     continue
                 new = edition(original, fields, entry['sourceUrl'], now)
                 new.update(name=entry['name'],
@@ -1025,6 +1031,34 @@ def race_kind(name, fields, numbered=False):
     if numbered or fields['date'] != fields['enddate'] or STAGE_NAME.search(normalized(name)):
         return 'Stage race'
     return 'Road race'
+
+
+def review_entry(entry, sex):
+    """The calendar entry behind a review item, so a reviewer sees what was held back."""
+    return {'name': entry['name'], 'date': entry['date'], 'enddate': entry.get('enddate'), 'sex': sex,
+            'category': entry.get('category', ''), 'eventId': entry['eventId']}
+
+
+def edition_2027(race, races_2027):
+    """The 2027 edition of a 2026 race that Young Peloton already lists, if any.
+
+    Linked by source2026Id, or the same country and junior category, a date within
+    WINDOW_DAYS of the anniversary and a shared distinctive name word.
+    """
+    sex = SEX.get(race.get('sex'))
+    if not sex or not str(race.get('date', '')).startswith(f'{YEAR - 1}-'):
+        return None
+    tokens = distinctive(race_key(race.get('countryCode', ''), race.get('name', '')))
+    linked = [r for r in races_2027 if r.get('source2026Id') == race['id']]
+    if linked:
+        return linked[0]
+    for other in races_2027:
+        if (other.get('countryCode') == race.get('countryCode') and SEX.get(other.get('sex')) == sex
+                and not other.get('duplicate') and str(other.get('date', '')).startswith(f'{YEAR}-')
+                and abs(_days(_anniversary(race['date']), other['date'])) <= WINDOW_DAYS
+                and tokens & distinctive(race_key(other.get('countryCode', ''), other.get('name', '')))):
+            return other
+    return None
 
 
 def tidy_new_races(confirmed, now, history):
@@ -1117,7 +1151,7 @@ def new_races(reader, unknown, races_2027, now, edition, stats, out):
             stats['ambiguous'] += 1
             out['review'].append({'sourceUrl': first['sourceUrl'], 'category': 'identity_conflict',
                                   'reason': f'{reader.name} calendar race may duplicate an existing 2027 race; not added',
-                                  'raceIds': sorted(r['id'] for r in twins)})
+                                  'raceIds': sorted(r['id'] for r in twins), 'entry': review_entry(first, sex)})
             continue
         kind = race_kind(name, fields, numbered)
         official = f'{reader.country}-{id_prefix(reader)}-{first["eventId"]}'

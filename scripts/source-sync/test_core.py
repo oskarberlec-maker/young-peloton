@@ -65,6 +65,12 @@ class Rules(unittest.TestCase):
         self.assertTrue(has_2027_dates(Page(page.format('2027-06-10 - 2027-06-13'))))
         self.assertTrue(has_2027_dates(Page(sidebar + page.format('2027-06-10'))))
 
+    def test_other_events_list_is_not_race_date_evidence(self):
+        page = ('<h1>Şose velosipedi üzrə ölkə çempionatı</h1><p>29 iyun 2026 - 30 iyun 2026</p>'
+                '<h3>Digər tədbirlər</h3><div><a href="/x">Kubok</a><span>12 aprel 2027</span></div>')
+        self.assertFalse(has_2027_dates(Page(page)))
+        self.assertTrue(has_2027_dates(Page(page.replace('29 iyun 2026', '29 iyun 2027'))))
+
     def test_national_program_not_used_as_individual_date(self):
         race = {**RACE,'id':'AL-NC-20-M'}
         self.assertIsNone(extract(uci_page(), 'text/html', race, 'https://www.uci.org/competition-details/2026/ROA/78504'))
