@@ -127,6 +127,8 @@ class Decisions(unittest.TestCase):
                          ('charity ride only', ['29 mei 2027'], []))
         # Without a baseline store (older callers) a decision stays as it was.
         self.assertEqual(apply_decisions([changed], [decision])[0], [])
+        # A decision that says every date there is unrelated holds whatever they become.
+        self.assertEqual(apply_decisions([changed], [{**decision, 'anyDates': True}], baselines)[0], [])
 
     def test_page_date_strings_ignore_other_events(self):
         from core import Page

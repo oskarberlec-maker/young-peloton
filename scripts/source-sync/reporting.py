@@ -207,9 +207,10 @@ def apply_decisions(review, decisions, baselines=None):
         if expected and expected != _fingerprint(item):
             open_items.append({**item, 'decisionOutdated': decision.get('decision', '')})
             continue
-        if not expected and baselines is not None and item.get('dates2027') is not None:
+        if not expected and baselines is not None and item.get('dates2027') is not None and not decision.get('anyDates'):
             # A decision about a page's 2027 dates holds for those dates only: the
-            # first run after the decision records them, later changes reopen it.
+            # first run after the decision records them, later changes reopen it
+            # (unless the decision says any date there is unrelated: "anyDates").
             key = f"{item.get('category')} {item.get('sourceUrl')}"
             baseline = baselines.setdefault(key, sorted(item['dates2027']))
             if baseline != sorted(item['dates2027']):

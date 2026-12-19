@@ -60,7 +60,11 @@ DAY_SUFFIX = re.compile(r'\s*[-–(]?\s*(?:\d+\s*[º°ª]?\s*)?\bdia\b(?:\s*\d+)
 JUNIOR_WORDS = r'(?:juniors?|juniores|junioren|junior|jun|u19|mj|wj)'
 STOPWORDS = {'gran', 'premio', 'grand', 'prix', 'trofeo', 'trofeu', 'trophee', 'coppa', 'memorial', 'circuito',
              'giro', 'vuelta', 'volta', 'tour', 'ronde', 'della', 'delle', 'dell', 'del', 'de', 'la', 'di', 'van',
-             'ciclista', 'ciclismo', 'citta', 'ciudad', 'ayuntamiento', 'challenge', 'classic', 'clasica', 'race'}
+             'ciclista', 'ciclismo', 'citta', 'ciudad', 'ayuntamiento', 'challenge', 'classic', 'clasica', 'race',
+             # Championship words name a kind of race, not which one (Campionat de Menorca vs de Sabadell).
+             'campionat', 'campeonato', 'campionato', 'championnat', 'championship', 'championships',
+             'meisterschaft', 'kampioenschap', 'mistrzostwa', 'txapelketa', 'txapelketak', 'femeni', 'femenino',
+             'femenina', 'carrera', 'cursa', 'prueba', 'social'}
 
 
 def calendar_key(name):
@@ -897,6 +901,11 @@ def plan(results, races, now, edition):
                                 and abs(_days(_anniversary(r['date']), entry['date'])) <= WINDOW_DAYS]
                 linked = {r['id']: r for o in in_window_26 for r in by_source2026.get(o['id'], [])}
                 existing = {r['id']: r for r in in_window_27} | linked
+                same_id = same_event_id(entry, sex, reader.country, races_2027)
+                if same_id:
+                    # The calendar's own event number names the race, whatever it is called now
+                    # ("Swiss Road Series - GP Filona", a regional championship title added).
+                    existing = {same_id['id']: same_id}
                 label = {'country': reader.country, 'federation': reader.name, 'eventId': entry['eventId'],
                          'name': entry['name'], 'date': entry['date'], 'sex': sex, 'category': entry['category'],
                          'sourceUrl': entry['sourceUrl']}
@@ -1031,6 +1040,18 @@ def race_kind(name, fields, numbered=False):
     if numbered or fields['date'] != fields['enddate'] or STAGE_NAME.search(normalized(name)):
         return 'Stage race'
     return 'Road race'
+
+
+def same_event_id(entry, sex, country, races_2027):
+    """The one 2027 race already published under this calendar event number, if any.
+
+    Regional Spanish calendars share the RFEC numbers, so the number is compared
+    within the country, for the same junior category and a date within a week.
+    """
+    suffix = '-' + str(entry['eventId'])
+    found = [r for r in races_2027 if r.get('countryCode') == country and SEX.get(r.get('sex')) == sex
+             and str(r.get('officialEventId', '')).endswith(suffix) and abs(_days(r['date'], entry['date'])) <= 7]
+    return found[0] if len(found) == 1 else None
 
 
 def review_entry(entry, sex):

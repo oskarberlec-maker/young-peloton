@@ -132,7 +132,8 @@
   {
     "sourceUrl": "https://www.fest.md/ro/evenimente/sport/campionatul-national-de-ciclism-sosea",
     "category": "needs_reader_2027",
-    "decision": "Ticket-site page of the 2026 Moldovan road championships (20-21 June 2026); its only 2027 date belongs to an unrelated listing in the sidebar.",
-    "decidedAt": "2026-12-17"
+    "decision": "Ticket-site page of the 2026 Moldovan road championships (20-21 June 2026). Its 2027 dates all belong to unrelated listings (concerts, expos) shown under the event, which change often: any date there is unrelated.",
+    "decidedAt": "2026-12-19",
+    "anyDates": true
   }
 ]
