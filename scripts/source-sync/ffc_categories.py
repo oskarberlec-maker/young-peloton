@@ -10,7 +10,8 @@ import re
 def junior_code(value):
     code = re.sub(r"\s+", ".", value.strip()).upper()
     # A UCI junior class may carry a Nations Cup suffix ("WJ.1.1 NCUP").
-    if re.fullmatch(r"(?:[12]\.14(?:\.0)?|MJ\.[12]\.(?:1|2|NCUP)(?:\.NCUP)?|3\.7[45](?:\.0)?)", code):
+    # 1.32 is "U19" in Annexe II (no sex named); published as the men's junior race.
+    if re.fullmatch(r"(?:[12]\.14(?:\.0)?|1\.32(?:\.0)?|MJ\.[12]\.(?:1|2|NCUP)(?:\.NCUP)?|3\.7[45](?:\.0)?)", code):
         sex = "U19M"
     elif re.fullmatch(r"(?:[12]\.21(?:\.0)?|1\.35(?:\.0)?|WJ\.[12]\.(?:1|2|NCUP)(?:\.NCUP)?)", code):
         sex = "U19W"
@@ -58,7 +59,7 @@ NON_JUNIOR_CODES = {
 # Classic, Tour Auvergne-Rhone-Alpes); MU is the men's U23 class. WU and any
 # other unlisted class stay in review.
 UCI_NON_JUNIOR = (
-    (r"(?:HIS|UPT)\.[12]\.0", "UCI WorldTour (Men Elite)"),
+    (r"(?:HIS|UPT)\.[12](?:\.0)?", "UCI WorldTour (Men Elite)"),
     (r"ME\.[12]\.(?:PRO|1|2|UWT|WT)", "UCI Men Elite"),
     (r"WE\.[12]\.(?:PRO|1|2|WWT|WT)", "UCI Women Elite"),
     (r"MU\.[12]\.(?:1|2|NCUP)(?:\.NCUP)?", "UCI Men U23"),

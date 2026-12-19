@@ -406,6 +406,26 @@ class RenumberedSeriesStages(unittest.TestCase):
         self.assertEqual(out['review'][0]['entry']['date'], '2027-03-07')
 
 
+class SameEventNumber(unittest.TestCase):
+    def test_a_renamed_entry_with_the_published_event_number_is_that_race(self):
+        published = race('confirmed-2027-546cc4ab84a762fdd058', 'GP Filona', '2027-07-03', country='ES', sex='U19W',
+                         officialEventId='ES-RFEC-9597')
+        renamed = rfec_entry('Swiss Road Series - GP Filona', '2027-07-03', category='1.15 · Junior Fem.', sexes=('U19W',), eid='9597')
+        out = run_plan([renamed], [published], nc.RFEC())
+        self.assertEqual((out['newEditions'], out['review'], out['stats']['RFEC']['matchedExisting2027']), ([], [], 1))
+        # Another number, another category or another week is not the same race.
+        for other in ({**renamed, 'eventId': '9598'}, {**renamed, 'sexes': {'U19M'}}, {**renamed, 'date': '2027-07-17', 'enddate': '2027-07-17'}):
+            self.assertIsNone(nc.same_event_id(other, next(iter(other['sexes'])), 'ES', [published]))
+
+    def test_championship_words_do_not_make_two_races_twins(self):
+        sabadell = race('confirmed-2027-7be89922be3025704ed2', '3º CAMPIONAT DE SABADELL FEMENI', '2027-03-06', country='ES', sex='Ž')
+        toro = rfec_entry('XLIV CARRERA DEL TORO (CAMPIONAT DE MENORCA DE MUNTANYA)', '2027-03-06', category='3.4 · Elite fem., Junior fem.',
+                          sexes=('U19W',), eid='35372')
+        out = run_plan([toro], [sabadell], nc.RFEC())
+        self.assertEqual(len(out['newEditions']), 1)
+        self.assertEqual(out['review'], [])
+
+
 class Edition2027(unittest.TestCase):
     def test_finds_the_listed_2027_edition_of_a_2026_race(self):
         old = race('BE-CV-13343', 'DANILITH NOKERE KOERSE (O)', '2026-03-14', country='BE', sex='M')

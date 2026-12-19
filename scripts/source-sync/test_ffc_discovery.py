@@ -34,6 +34,13 @@ class NewFFC(unittest.TestCase):
             self.assertIsNone(race['lat'])
             self.assertIn(race['name'], [row['name'] for row in ENTRIES])
 
+    def test_u19_and_worldtour_codes(self):
+        from ffc_categories import junior_code, non_junior_code
+        self.assertEqual(junior_code('1.32'), ('U19M', 'Road race'))
+        self.assertEqual(junior_code('1.32.0'), ('U19M', 'Road race'))
+        self.assertEqual((non_junior_code('UPT.1'), non_junior_code('UPT.2'), non_junior_code('HIS.2.0')),
+                         ('UCI WorldTour (Men Elite)',) * 3)
+
     def test_open_fields_are_labelled_open_races(self):
         body = BODIES['brenne']
         climb = detail(Page(body.replace('1.14.0', '1.52.0')), URLS['brenne'], NOW)
