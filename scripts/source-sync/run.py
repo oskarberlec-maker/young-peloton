@@ -697,8 +697,16 @@ def run(args):
     if not fixtures and not args.limit:
         try:
             calendars, calendar_review = read_calendars(fetcher, previous=state['nationalCalendars'])
-            for result in calendars.values():
-                fetch_details(fetcher, result['reader'], [e for e in result['entries'] if e['road'] and e['sexes']])
+            class_caches = {}
+            for name, result in calendars.items():
+                junior_road = [e for e in result['entries'] if e['road'] and e['sexes']]
+                if getattr(result['reader'], 'classes_from_detail', False):
+                    # Event classes read on earlier runs (NCF), refreshed weekly.
+                    class_caches[name] = fetch_details(fetcher, result['reader'], junior_road,
+                                                       cache=state['nationalCalendars'].get(name, {}).get('classCache'),
+                                                       today=dt.date.fromisoformat(now[:10]))
+                else:
+                    fetch_details(fetcher, result['reader'], junior_road)
             national = national_plan(calendars, list(by_id.values()), now, new_edition)
             national_events = event_sources(calendars)
         except Exception as e:  # a reader bug must not stop the daily scan
@@ -723,6 +731,8 @@ def run(args):
                 state['nationalCalendars'][name] = {'lastCheckedAt': now, 'pages': result['pages'],
                                                     'entries': len(result['entries']), 'pageErrors': len(result['errors']),
                                                     'pendingEventIds': pending}
+                if name in class_caches:
+                    state['nationalCalendars'][name]['classCache'] = class_caches[name]
 
     verified = [
         {'raceId': observed.get('targetRaceId', rid), 'fields': observed['fields'], 'sourceUrl': url}
