@@ -42,14 +42,26 @@ MAX_DETAILS_PER_READER = 60
 CLASS_CACHE_DAYS = 7
 MAX_NEW_EDITIONS_PER_READER = 150
 SEX = {'M': 'U19M', 'U19M': 'U19M', 'Ž': 'U19W', 'U19W': 'U19W'}
-COUNTRY_NAMES = {'IT': 'Italija', 'ES': 'Španija', 'BE': 'Belgija', 'NL': 'Nizozemska', 'NO': 'Norveška'}
+COMBINED = 'M/Ž'  # one record for the men's and women's junior races (Austria, Norway, Great Britain …)
+
+
+def race_sexes(race):
+    """Junior categories a stored race covers: one, or both for a combined M/Ž record."""
+    if race.get('sex') == COMBINED:
+        return {'U19M', 'U19W'}
+    sex = SEX.get(race.get('sex'))
+    return {sex} if sex else set()
+
+
+COUNTRY_NAMES = {'IT': 'Italija', 'ES': 'Španija', 'BE': 'Belgija', 'NL': 'Nizozemska', 'NO': 'Norveška',
+                 'PL': 'Poljska', 'AT': 'Avstrija'}
 # Younger, older-only or non-road events are never a new U19 race.
 NOT_U19_NAME = re.compile(r'\b(?:u ?1[0-7]|cadet[ea]?s?|kadete\w*|alevin\w*|infantil\w*|escolar\w*|principiant\w*|'
                           r'nieuwelingen|aspiranten|beloften|esordienti|allievi|giovanissimi|master\w*|'
                           r'veteran\w*|cicloturist\w*|cyclosportive|gran ?fondo|mtb|ciclocross|veldrit|pista|piste|'
                           r'talentsichtung\w*|trainingswedstrijd\w*|trainingsrennen|marcha)\b')
 # Adult categories in a calendar's category list: juniors then race in an open field.
-OPEN_FIELD = re.compile(r'\b(?:elite\w*|sub ?23|u ?23|seniors?|senioren|masters?|amateurs?|open|absolut[oa]s?)\b')
+OPEN_FIELD = re.compile(r'\b(?:elite\w*|sub ?23|u ?23|seniors?|senioren|masters?|amateurs?|amateure|open|absolut[oa]s?)\b')
 # Spanish calendars list each race's categories ("3.2 · Cadete, Cadete Fem., Junior").
 JUNIOR_FIELDS = {'junior', 'junior fem'}
 YOUTH_FIELDS = {'cadete', 'cadete fem', 'cadetes', 'cadetes fem'}
@@ -63,6 +75,11 @@ TIME_TRIAL_NAME = re.compile(r'\b(?:tijdrijden|tijdrit|crono\w*|kronoeskalada|co
 STAGE_NAME = re.compile(r'\b(?:etapa|etape|etappe|etapp|stage)\s*\d*\b|\betapa\d+\b')
 # "… DIA 1", "… - DIA", "(1º DIA)": numbered days of one event.
 DAY_SUFFIX = re.compile(r'\s*[-–(]?\s*(?:\d+\s*[º°ª]?\s*)?\bdia\b(?:\s*\d+)?\s*\)?\s*$', re.I)
+# An edition number that starts the name or one of its parts: "53. Int. Erlauftaler",
+# "… 2026, 36. MEMORIAŁ …", "XIII Memoriał …, IV Memoriał …". Not a stage or round
+# ("Youth Tour 1. etape", "II seria") and not a number inside a part ("UCI 1.2").
+INNER_EDITION = re.compile(r'(^|[,;]\s*|\s[–-]\s*)(?:\d{1,3}\.\s*|(?=[ivxlc]+\s)(?!cc\s)c{0,3}(?:xc|xl|l?x{0,3})(?:ix|iv|v?i{0,3})\s+)'
+                           r'(?!(?:seria|serie|etap\w*|etape|stage|runde|lauf|tag|kolo|posms?|round|rennen|race|day|afd|afangi|leggur|heat)\b)(?=[a-z])')
 JUNIOR_WORDS = r'(?:juniors?|juniores|junioren|junior|jun|u19|mj|wj)'
 STOPWORDS = {'gran', 'premio', 'grand', 'prix', 'trofeo', 'trofeu', 'trophee', 'coppa', 'memorial', 'circuito',
              'giro', 'vuelta', 'volta', 'tour', 'ronde', 'della', 'delle', 'dell', 'del', 'de', 'la', 'di', 'van',
@@ -83,6 +100,7 @@ def calendar_key(name):
     # Ordinal marks first: normalization drops "°", which would leave "24".
     s = re.sub(r'\d+\s*[°º^ª]', ' ', html.unescape(name or ''))
     s = normalized(s)
+    s = INNER_EDITION.sub(r'\1 ', s)
     s = re.sub(r'\s*\([a-z]{1,3}\)\s*$', '', s)
     s = re.sub(r'(?<!\d)(?:19|20)\d{2}(?!\d)', ' ', s)
     s = re.sub(r"[\"'`´’‘“”.,;:()\[\]/\\_+&!?*-]+", ' ', s)
@@ -786,7 +804,248 @@ class NCF:
         return not self.NOT_RACE_LEVELS.search(normalized(entry['category']))
 
 
-READERS = (FCI(), RFEC(), CyclingVlaanderen(), KNWU(), SwissCycling(), BelgianCycling(), EJL(), NCF(),
+class PZKol:
+    """Polski Związek Kolarski: the road calendar (kalendarz/szosa) for junior men (J) and junior women (J K).
+
+    The calendar page loads its list with its own search form: a POST carrying
+    the page's CSRF token and session cookie (robots.txt allows everything).
+    The two junior categories are asked for separately, so each row's sex is
+    the category it was listed under. A row gives the event number, dates,
+    name, place and rank (PP Puchar Polski, MP Polish championship, UCI,
+    MS world/European championship abroad, INNE other); "ZAWODY ODWOŁANE"
+    in the name marks a cancelled event. An empty answer is a season with no
+    junior road events yet.
+    """
+    name, country, adapter = 'PZKol', 'PL', 'national-calendar-pzkol-v1'
+    host, id_prefix = 'www.pzkol.pl', 'PZK'
+    PAGE = 'https://www.pzkol.pl/kalendarz/szosa'
+    CATEGORIES = {'7': 'U19M', '8': 'U19W'}  # the form's "J" and "J K" categories
+    NOT_ROAD = re.compile(r'\b(?:gravel\w*|mtb|przelaj\w*|torow\w*|bmx)\b')
+    ROW_LINK = re.compile(r'href="(https://www\.pzkol\.pl/kalendarz/(\d+),[\w-]*\.html)"')
+    DATES = re.compile(r'^(\d{1,2})(?:\.(\d{1,2}))?(?:\.(\d{4}))?\s*-\s*(\d{1,2})\.(\d{1,2})\.(\d{4})$|^(\d{1,2})\.(\d{1,2})\.(\d{4})$')
+
+    def __init__(self):
+        self._session = None
+
+    def seeds(self):
+        return [f'{self.PAGE}?v=l&ctg={ctg}' for ctg in self.CATEGORIES]
+
+    def covers(self, url):
+        p = urlsplit(url)
+        return (p.hostname, p.path.rstrip('/')) == (self.host, '/kalendarz/szosa')
+
+    def fetch_page(self, fetcher, url):
+        """One category's season list, asked for the way the calendar page asks for it."""
+        ctg = parse_qs(urlsplit(url).query).get('ctg', [''])[0]
+        if ctg not in self.CATEGORIES:
+            raise ValueError('Unknown PZKol calendar category')
+        if not self._session or self._session[0] is not fetcher:
+            page = fetcher.get(self.PAGE, {})
+            if page.get('redirectedHost'):
+                raise ValueError('Calendar redirected to a different resource')
+            token = re.search(r'<meta name="csrf-token" content="([^"]+)"', page['body'].decode('utf-8', errors='replace'))
+            if not token:
+                raise ValueError('PZKol calendar page has no search form token; layout may have changed')
+            cookie = '; '.join(c.split(';', 1)[0].strip() for c in page.get('setCookie', ()) if '=' in c.split(';', 1)[0])
+            self._session = (fetcher, token.group(1), cookie)
+        _, token, cookie = self._session
+        form = [('q', ''), ('rank', '0'), ('ctg[]', ctg), ('dates_range', ''), ('region', '0'), ('category_search', '2'),
+                ('cal[]', 'PZKol'), ('cal[]', 'RZKol'), ('cal[]', 'UCI'), ('season', str(YEAR))]
+        headers = {'X-CSRF-TOKEN': token, 'X-Requested-With': 'XMLHttpRequest', 'Referer': self.PAGE}
+        if cookie:
+            headers['Cookie'] = cookie
+        return fetcher.get(f'{self.PAGE}?v=l', {}, headers=headers, data=urlencode(form).encode())
+
+    def dates(self, text):
+        m = self.DATES.match(' '.join(text.split()))
+        if not m:
+            return None
+        try:
+            if m.group(7):
+                start = end = dt.date(int(m.group(9)), int(m.group(8)), int(m.group(7)))
+            else:
+                end = dt.date(int(m.group(6)), int(m.group(5)), int(m.group(4)))
+                start = dt.date(int(m.group(3) or end.year), int(m.group(2) or end.month), int(m.group(1)))
+        except ValueError:
+            return None
+        return (start, end) if start <= end and (end - start).days <= 20 else None
+
+    def parse(self, body, url):
+        sex = self.CATEGORIES[parse_qs(urlsplit(url).query)['ctg'][0]]
+        if not body.strip():
+            return [], []
+        if '<table' not in body:
+            raise ValueError('PZKol calendar answer is not a table; layout may have changed')
+        entries = []
+        for row in re.findall(r'<tr>(.*?)</tr>', body, re.S):
+            cells = re.findall(r'<td[^>]*>(.*?)</td>', row, re.S)
+            link = self.ROW_LINK.search(row)
+            if len(cells) < 5 or not link:
+                continue
+            dates = self.dates(_text(cells[0]))
+            name, rank = _text(cells[1]), _text(cells[3])
+            if not dates or dates[0].year != YEAR or not 2 <= len(name) <= 300:
+                continue
+            title = re.search(r'title="([^"]+)"', cells[3])
+            entries.append(_entry(eventId=link.group(2), name=name, date=dates[0].isoformat(), enddate=dates[1].isoformat(),
+                                  discipline='Szosa', category=html.unescape(title.group(1)) if title else rank,
+                                  sexes={sex}, uci=rank == 'UCI' or bool(re.search(r'\buci\b', normalized(name))),
+                                  # MS: a world or European championship abroad.
+                                  road=rank != 'MS' and not self.NOT_ROAD.search(normalized(name)),
+                                  cancelled='odwołan' in name.lower(), place=_text(cells[2]), region=_text(cells[4]),
+                                  sourceUrl=link.group(1), calendarUrl=self.PAGE))
+        return entries, []
+
+    def finalize(self, entries):
+        """An event listed under both junior categories is one entry for both sexes."""
+        merged = {}
+        for entry in entries:
+            if entry['eventId'] in merged:
+                merged[entry['eventId']]['sexes'] |= entry['sexes']
+            else:
+                merged[entry['eventId']] = {**entry, 'sexes': set(entry['sexes'])}
+        return list(merged.values())
+
+    def new_race_class(self, entry, sex):
+        # The federation lists the event under this junior category.
+        return True
+
+
+class CyclingAustria:
+    """Cycling Austria (ÖRV): the season calendar (kalender?view=events), 20 events a page.
+
+    A list item gives the start date, disciplines, Bundesland, the approval
+    state ("Antrag eingereicht": the date is requested, not yet approved) and
+    for several days the date range. The categories are on the event page,
+    read for approved road events, cached and refreshed weekly: "Kategorien"
+    says which junior categories take part, and once the Ausschreibung is
+    out the race list ("Rennen 1", "Rennen 2" …) says with whom they race:
+    juniors only, with U17 riders (youth) or with adult categories (open).
+    """
+    name, country, adapter = 'Cycling Austria', 'AT', 'national-calendar-cycling-austria-v1'
+    host, id_prefix = 'cyclingaustria.at', 'CA'
+    classes_from_detail = True
+    MONTHS = {m: i for i, m in enumerate(('januar', 'februar', 'marz', 'april', 'mai', 'juni', 'juli', 'august',
+                                           'september', 'oktober', 'november', 'dezember'), 1)} | {'janner': 1}
+    STATES = {'Burgenland', 'Kärnten', 'Niederösterreich', 'Oberösterreich', 'Salzburg', 'Steiermark', 'Tirol',
+              'Vorarlberg', 'Wien'}
+    # Disciplines without licensed racing: mass rides, children's races, skills courses, gravel.
+    NOT_RACING = {'Cycling 4 All', 'Unlizenziert Kinder', 'Technikparcours', 'Gravel'}
+    JUNIOR = re.compile(r'\b(?:juniors?|junioren|juniorinnen|u ?19)\b')
+    YOUTH = re.compile(r'\b(?:u ?1[0-7]|schuler\w*|jugend\w*|kinder|kids)\b')
+    CATEGORY = re.compile(r'\b(?:men|women|herren|damen|mannlich|weiblich|u ?\d\d|elite|juniors?|junioren|amateure?|masters?)\b')
+
+    def seeds(self):
+        return [f'https://{self.host}/kalender?view=events&page=1']
+
+    def covers(self, url):
+        p = urlsplit(url)
+        return (p.hostname, p.path.rstrip('/')) in ((self.host, '/kalender'), ('www.' + self.host, '/kalender'))
+
+    def event_page(self, url):
+        return False
+
+    def date(self, day, month, year):
+        try:
+            return dt.date(int(year), self.MONTHS[normalized(month)], int(day))
+        except (KeyError, ValueError):
+            return None
+
+    def parse(self, body, url):
+        entries = []
+        items = body.split('<div data-disziplin="')[1:]
+        for item in items:
+            head = re.match(r'([^"]*)" data-date="(\d{4}-\d{2}-\d{2})" class="([^"]*)"', item)
+            eid = re.search(r'view=event&amp;id=([0-9A-F]{32})(?:"|&amp;)', item)
+            name = re.search(r'<h3[^>]*>(.*?)</h3>', item, re.S)
+            when = re.search(r'uk-heading-small[^>]*>(.*?)</div>', item, re.S)
+            if not (head and eid and name and when):
+                continue
+            days = [self.date(*d) for d in re.findall(r'(\d{1,2})\.\s*([^\W\d_]+)\s+(\d{4})', _text(when.group(1)))]
+            if not days or None in days or days[0].isoformat() != head.group(2):
+                continue
+            start, end = days[0], days[-1]
+            name = _text(name.group(1))
+            if start.year != YEAR or end < start or (end - start).days > 20 or not 2 <= len(name) <= 200:
+                continue
+            disciplines = [d.strip() for d in html.unescape(head.group(1)).split(',') if d.strip()]
+            classes = html.unescape(head.group(3)).split()
+            state = re.search(r'color-dot dot-list (\w+)', item)
+            entries.append(_entry(eventId=eid.group(1), name=name, date=start.isoformat(), enddate=end.isoformat(),
+                                  discipline=', '.join(disciplines), category=', '.join(disciplines),
+                                  # Provisional: the event page's junior categories replace them.
+                                  sexes={'U19M', 'U19W'}, uci=bool(re.search(r'\buci\b', normalized(name))),
+                                  road='Straße' in classes and bool(set(disciplines) - self.NOT_RACING),
+                                  pending=bool(state) and state.group(1) == 'antrag', cancelled=False,
+                                  place='', region=next((c for c in classes if c in self.STATES), ''),
+                                  sourceUrl=f'https://{self.host}/index.php?option=com_events&view=event&id={eid.group(1)}',
+                                  calendarUrl=f'https://{self.host}/kalender?view=events'))
+        page = int(parse_qs(urlsplit(url).query).get('page', ['1'])[0])
+        more = [f'https://{self.host}/kalender?view=events&page={page + 1}'] if len(items) >= 20 else []
+        return entries, more
+
+    def needs_detail(self, entry):
+        # A requested date is not used yet; its categories are read once it is approved.
+        return entry['road'] and not entry.get('pending')
+
+    def sexes_of(self, categories):
+        """Junior categories among 'MEN JUNIORS, U17 männlich, WOMEN JUNIORS'."""
+        out = set()
+        for item in categories:
+            if self.JUNIOR.search(item):
+                if re.search(r'\b(?:women|damen|weiblich|juniorinnen|frauen)\b', item):
+                    out.add('U19W')
+                elif re.search(r'\b(?:men|herren|mannlich|manner)\b', item):
+                    out.add('U19M')
+        return out
+
+    def parse_detail(self, body, entry):
+        """Junior categories, and with whom they race, from one event page; None when it is not this event."""
+        if entry['eventId'] not in body or '<main' not in body:
+            return None
+        lines = [line for line in (' '.join(html.unescape(x).split())
+                                   for x in re.sub(r'<[^>]+>', '\n', body[body.find('<main'):]).split('\n')) if line]
+        def categories(line):
+            items = [normalized(v) for v in line.split(',') if v.strip()]
+            return items if items and all(self.CATEGORY.search(v) for v in items) else None
+        summary, races, place = [], [], ''
+        for i, line in enumerate(lines):
+            if line == 'Kategorien' and i + 1 < len(lines):
+                summary = categories(lines[i + 1]) or []
+            elif re.fullmatch(r'Rennen \d+', line):
+                found = next((c for c in map(categories, lines[i + 1:i + 4]) if c), None)
+                if found:
+                    races.append(found)
+            elif line == 'Start/Ziel' and i + 1 < len(lines):
+                place = re.sub(r'^\d{4}\s+', '', lines[i + 1])[:100]
+        sexes = self.sexes_of(summary) | {s for race in races for s in self.sexes_of(race)}
+        fields = {}
+        rank = {'junior': 3, 'youth': 2, 'open': 1}
+        for sex in sexes:
+            for race in races:
+                if sex not in self.sexes_of(race):
+                    continue
+                others = [c for c in race if not self.JUNIOR.search(c)]
+                field = ('youth' if all(self.YOUTH.search(c) for c in others) else 'open') if others else 'junior'
+                if rank[field] > rank.get(fields.get(sex), 0):
+                    fields[sex] = field
+        names = sorted({c.upper() for c in summary + [c for race in races for c in race] if self.JUNIOR.search(c)})
+        return {'sexes': sexes, 'classes': names, 'fields': fields, 'place': place, 'cancelled': False,
+                'enddate': entry['enddate']}
+
+    def new_race_class(self, entry, sex):
+        return entry.get('fields', {}).get(sex) == 'junior'
+
+    def youth_race(self, entry, sex):
+        return entry.get('fields', {}).get(sex) == 'youth'
+
+    def open_race(self, entry, sex):
+        # Only the race list says juniors race with adults; the category summary alone does not.
+        return entry.get('fields', {}).get(sex) == 'open'
+
+
+READERS = (FCI(), RFEC(), CyclingVlaanderen(), KNWU(), SwissCycling(), BelgianCycling(), EJL(), NCF(), PZKol(),
+           CyclingAustria(),
            *(SpanishRegion(*region) for region in SPANISH_REGIONS))
 
 
@@ -856,7 +1115,12 @@ def read_calendars(fetcher, readers=READERS, previous=None):
             seen.add(url)
             try:
                 headers = getattr(reader, 'headers', None)
-                response = fetcher.get(url, {}, headers=headers) if headers else fetcher.get(url, {})
+                if hasattr(reader, 'fetch_page'):
+                    response = reader.fetch_page(fetcher, url)  # a calendar's own search form (PZKol)
+                elif headers:
+                    response = fetcher.get(url, {}, headers=headers)
+                else:
+                    response = fetcher.get(url, {})
                 if response.get('redirectedHost'):
                     if season_redirect(url, response.get('finalUrl', '')):
                         unpublished = True  # the federation still shows the previous season
@@ -940,6 +1204,8 @@ def _fetch_classes(fetcher, reader, entries, cache, today):
             return (today - dt.date.fromisoformat(item['checkedOn'])).days
         except (KeyError, TypeError, ValueError):
             return 10 ** 6
+    # Entries that need no event page (a requested, not yet approved date) keep their provisional categories.
+    entries = [e for e in entries if reader.needs_detail(e)]
     stale = sorted((e for e in entries if age(cache.get(str(e['eventId']), {})) >= CLASS_CACHE_DAYS),
                    key=lambda e: age(cache.get(str(e['eventId']), {})), reverse=True)
     for entry in stale[:MAX_DETAILS_PER_READER]:
@@ -953,9 +1219,15 @@ def _fetch_classes(fetcher, reader, entries, cache, today):
         if detail is not None:
             cache[str(entry['eventId'])] = {'sexes': sorted(detail['sexes']), 'classes': detail['classes'][:10],
                                             'checkedOn': today.isoformat()}
+            for key in ('fields', 'place'):
+                if detail.get(key):
+                    cache[str(entry['eventId'])][key] = detail[key]
     for entry in entries:
         known = cache.get(str(entry['eventId']))
         entry['sexes'] = set(known['sexes']) if known else set()
+        entry['fields'] = dict((known or {}).get('fields', {}))
+        if known and known.get('place'):
+            entry['place'] = known['place']
         if known and known['classes']:
             entry['category'] = f"{entry['category']} · {', '.join(known['classes'])}"
     listed = {str(e['eventId']) for e in entries}
@@ -967,10 +1239,10 @@ def _fetch_classes(fetcher, reader, entries, cache, today):
 def index_races(races):
     index = defaultdict(list)
     for race in races:
-        sex = SEX.get(race.get('sex'))
-        if race.get('duplicate') or race.get('state') == 'merged' or not sex or not race.get('date'):
+        if race.get('duplicate') or race.get('state') == 'merged' or not race.get('date'):
             continue
-        index[(race.get('countryCode'), sex, race_key(race.get('countryCode'), race.get('name', '')))].append(race)
+        for sex in race_sexes(race):
+            index[(race.get('countryCode'), sex, race_key(race.get('countryCode'), race.get('name', '')))].append(race)
     return index
 
 
@@ -1025,6 +1297,13 @@ def _own_junior(sex):
     return 'junior' if sex == 'U19M' else 'junior fem'
 
 
+def joins_adults(reader, entry, sex):
+    """Juniors of this sex race together with adults: the reader knows from its race list, or the categories say so."""
+    if hasattr(reader, 'open_race'):
+        return reader.open_race(entry, sex)
+    return open_field(entry)
+
+
 def open_field(entry):
     """The calendar lists adult categories (elite, U23, masters, amateurs, open) next to the juniors."""
     text = normalized(' '.join([entry.get('category') or '', *entry.get('groups', ())]))
@@ -1049,13 +1328,14 @@ def plan(results, races, now, edition):
             by_source2026[race['source2026Id']].append(race)
     out = {'verified': [], 'proposed': [], 'newEditions': [], 'review': [], 'unmatched': [], 'stats': {}}
     added_now = set()  # editions added by an earlier reader in this run
+    evidence_seen = set()  # a combined M/Ž race is matched once per junior category
     for name, result in results.items():
         reader = result['reader']
         stats = {'pages': result['pages'], 'pageErrors': len(result['errors']), 'entries': len(result['entries']),
                  'juniorRoadEntries': 0, 'matchedExisting2027': 0, 'newEditions': 0, 'leftToUciCalendar': 0,
                  'ambiguous': 0, 'outsideDateWindow': 0, 'unmatched': 0, 'cancelled': 0, 'missingEndDate': 0,
                  'notYetApproved': 0, 'newRaces': 0, 'notYetPublished': bool(result.get('unpublished'))}
-        additions, unknown = [], []
+        additions, unknown, combined_done = [], [], set()
         for entry in merge_day_entries(reader.country, result['entries']):
             if not entry['road'] or not entry['sexes']:
                 continue
@@ -1121,6 +1401,9 @@ def plan(results, races, now, edition):
                         # (KNWU gives the first day) agrees with the UCI dates;
                         # it is not evidence of different dates.
                         continue
+                    if (target['id'], entry['sourceUrl']) in evidence_seen:
+                        continue
+                    evidence_seen.add((target['id'], entry['sourceUrl']))
                     out['verified'].append({'raceId': target['id'], 'fields': fields, 'sourceUrl': entry['sourceUrl']})
                     if (target['date'], target['enddate']) != (fields['date'], fields['enddate']) and not target['id'].startswith('uci-'):
                         out['proposed'].append({'raceId': target['id'], 'fields': fields, 'sourceUrl': entry['sourceUrl'],
@@ -1160,13 +1443,21 @@ def plan(results, races, now, edition):
                     stats['missingEndDate'] += 1
                     continue
                 original = in_window_26[0]
+                if original.get('sex') == COMBINED:
+                    if original['id'] in combined_done:
+                        continue  # the other junior category of the same combined edition
+                    # The 2027 edition covers the categories the calendar lists now.
+                    both = {'U19M', 'U19W'} <= entry['sexes']
+                    if both:
+                        combined_done.add(original['id'])
+                    original = {**original, 'sex': COMBINED if both else {'U19M': 'M', 'U19W': 'Ž'}[sex]}
                 fields = {'date': entry['date'], 'enddate': entry['enddate']}
                 try:
                     validate(fields, {'date': f'{YEAR}-01-01', 'enddate': f'{YEAR}-01-01'})
                 except ValueError:
                     continue
                 tokens = distinctive(race_key(reader.country, entry['name']))
-                twins = [r for r in races_2027 if r.get('countryCode') == reader.country and SEX.get(r.get('sex')) == sex
+                twins = [r for r in races_2027 if r.get('countryCode') == reader.country and sex in race_sexes(r)
                          and r['date'] == entry['date'] and tokens & distinctive(race_key(reader.country, r['name']))]
                 if twins:
                     stats['ambiguous'] += 1
@@ -1179,7 +1470,7 @@ def plan(results, races, now, edition):
                            officialEventId=f'{reader.country}-{id_prefix(reader)}-{entry["eventId"]}',
                            sourceLinks=sorted({entry['sourceUrl'], entry['calendarUrl']}),
                            status='2027 dates published in the official national federation calendar.')
-                if not reader.new_race_class(entry, sex) and open_field(entry):
+                if not reader.new_race_class(entry, sex) and joins_adults(reader, entry, sex):
                     new.update(openRace=1, status=OPEN_STATUS.replace('New open race', 'Open race'))
                 additions.append({'newEdition': new, 'sourceUrl': entry['sourceUrl'], 'adapter': reader.adapter})
         editions = len(additions)
@@ -1197,8 +1488,7 @@ def plan(results, races, now, edition):
             added_now.add(race['id'])
             if race.get('source2026Id'):
                 by_source2026[race['source2026Id']].append(race)
-            sex = SEX.get(race.get('sex'))
-            if sex:
+            for sex in race_sexes(race):
                 index[(race.get('countryCode'), sex, race_key(race.get('countryCode'), race.get('name', '')))].append(race)
         out['stats'][name] = stats
     return out
@@ -1225,7 +1515,7 @@ def same_event_id(entry, sex, country, races_2027):
     within the country, for the same junior category and a date within a week.
     """
     suffix = '-' + str(entry['eventId'])
-    found = [r for r in races_2027 if r.get('countryCode') == country and SEX.get(r.get('sex')) == sex
+    found = [r for r in races_2027 if r.get('countryCode') == country and sex in race_sexes(r)
              and str(r.get('officialEventId', '')).endswith(suffix) and abs(_days(r['date'], entry['date'])) <= 7]
     return found[0] if len(found) == 1 else None
 
@@ -1242,15 +1532,15 @@ def edition_2027(race, races_2027):
     Linked by source2026Id, or the same country and junior category, a date within
     WINDOW_DAYS of the anniversary and a shared distinctive name word.
     """
-    sex = SEX.get(race.get('sex'))
-    if not sex or not str(race.get('date', '')).startswith(f'{YEAR - 1}-'):
+    sexes = race_sexes(race)
+    if not sexes or not str(race.get('date', '')).startswith(f'{YEAR - 1}-'):
         return None
     tokens = distinctive(race_key(race.get('countryCode', ''), race.get('name', '')))
     linked = [r for r in races_2027 if r.get('source2026Id') == race['id']]
     if linked:
         return linked[0]
     for other in races_2027:
-        if (other.get('countryCode') == race.get('countryCode') and SEX.get(other.get('sex')) == sex
+        if (other.get('countryCode') == race.get('countryCode') and sexes & race_sexes(other)
                 and not other.get('duplicate') and str(other.get('date', '')).startswith(f'{YEAR}-')
                 and abs(_days(_anniversary(race['date']), other['date'])) <= WINDOW_DAYS
                 and tokens & distinctive(race_key(other.get('countryCode', ''), other.get('name', '')))):
@@ -1330,7 +1620,7 @@ def new_races(reader, unknown, races_2027, now, edition, stats, out):
             continue
         if not youth_race and not reader.new_race_class(first, sex):
             # Not a U19-only class: listed only as an open race, labelled as such.
-            if not open_field(first) or getattr(reader, 'known_confirmed_only', False):
+            if not joins_adults(reader, first, sex) or getattr(reader, 'known_confirmed_only', False):
                 report(items, 'junior road race not in Young Peloton; class or name does not show a U19-only or open race')
                 continue
             open_race = True
@@ -1345,7 +1635,7 @@ def new_races(reader, unknown, races_2027, now, edition, stats, out):
             continue
         name = DAY_SUFFIX.sub('', first['name']).strip(' -–') if numbered else first['name']
         key = race_key(reader.country, name)
-        same_country = [r for r in races_2027 if r.get('countryCode') == reader.country and SEX.get(r.get('sex')) == sex]
+        same_country = [r for r in races_2027 if r.get('countryCode') == reader.country and sex in race_sexes(r)]
         if any(race_key(reader.country, r['name']) == key for r in same_country):
             stats['matchedExisting2027'] += 1  # added on an earlier run
             continue
