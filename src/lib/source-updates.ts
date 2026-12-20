@@ -84,7 +84,7 @@ export function mergeConfirmed2027(races: U19Race[], payload: unknown): U19Race[
       || !r.date.startsWith('2027-') || !r.enddate.startsWith('2027-') || r.date>r.enddate
       || Date.parse(r.enddate)-Date.parse(r.date)>31*86400000 || Number.isNaN(Date.parse(r.sourceUpdatedAt!))) continue;
     if (r.state!=='active' || r.duplicate!==0 || r.bucket!=='confirmed' || typeof r.roadUnconfirmed!=='number') continue;
-    if (r.openRace!==undefined && r.openRace!==0 && r.openRace!==1) continue;
+    if (r.openRace!==undefined && r.openRace!==0 && r.openRace!==1 && r.openRace!==2) continue;
     if ((r.lat!==null && (typeof r.lat!=='number' || !Number.isFinite(r.lat) || Math.abs(r.lat)>90))
       || (r.lon!==null && (typeof r.lon!=='number' || !Number.isFinite(r.lon) || Math.abs(r.lon)>180))) continue;
     // The same race often arrives from both the UCI and a federation calendar under different spellings.

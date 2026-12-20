@@ -39,6 +39,14 @@ export function isOpenRace(race: Pick<U19Race, 'openRace'>): boolean {
   return race.openRace === 1;
 }
 
+/** A youth race: U19 riders start together with U17 (cadet) riders only. */
+export const YOUTH_LABEL = 'Youth race · with U17 riders';
+export const YOUTH_HELP = 'U19 riders start together with U17 (cadet) riders; adult categories do not take part.';
+
+export function isYouthRace(race: Pick<U19Race, 'openRace'>): boolean {
+  return race.openRace === 2;
+}
+
 const DATE_NOT_CONFIRMED = new Set([
   'Date and U19 eligibility not confirmed', 'Date not confirmed', 'Race date not confirmed', 'U19 confirmed; date under review',
 ]);

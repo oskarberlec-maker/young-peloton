@@ -1,6 +1,6 @@
 import { CalendarCheck, CalendarClock, CircleCheck, CircleHelp, CircleSlash, Ban, Users } from 'lucide-react';
 import type { U19Race } from '@/lib/u19-data';
-import { DATE_HELP, DATE_LABEL, ELIGIBILITY_HELP, ELIGIBILITY_LABEL, OPEN_HELP, OPEN_LABEL, dateStatus, eligibilityStatus, isOpenRace } from '@/lib/race-status';
+import { DATE_HELP, DATE_LABEL, ELIGIBILITY_HELP, ELIGIBILITY_LABEL, OPEN_HELP, OPEN_LABEL, YOUTH_HELP, YOUTH_LABEL, dateStatus, eligibilityStatus, isOpenRace, isYouthRace } from '@/lib/race-status';
 import { useT } from '@/lib/translate';
 
 const ELIGIBILITY_STYLE = {
@@ -35,6 +35,9 @@ export function RaceStatusBadges({ race, className = '' }: {
     {isOpenRace(race) && <li className={`${badge} border-violet-200 bg-violet-50 text-violet-900`} title={t(OPEN_HELP)}>
       <Users size={13} aria-hidden="true" />{t(OPEN_LABEL)}
     </li>}
+    {isYouthRace(race) && <li className={`${badge} border-violet-200 bg-violet-50 text-violet-900`} title={t(YOUTH_HELP)}>
+      <Users size={13} aria-hidden="true" />{t(YOUTH_LABEL)}
+    </li>}
     <li className={`${badge} ${DATE_STYLE[date]}`} title={t(DATE_HELP[date])}>
       <DateIcon size={13} aria-hidden="true" />{t(DATE_LABEL[date])}
     </li>
@@ -50,6 +53,7 @@ export function RaceStatusLegend() {
       {(Object.keys(ELIGIBILITY_LABEL) as (keyof typeof ELIGIBILITY_LABEL)[]).map(key =>
         <div key={key}><dt className="inline font-semibold">{t(ELIGIBILITY_LABEL[key])}:</dt> <dd className="inline">{t(ELIGIBILITY_HELP[key])}</dd></div>)}
       <div><dt className="inline font-semibold">{t(OPEN_LABEL)}:</dt> <dd className="inline">{t(OPEN_HELP)}</dd></div>
+      <div><dt className="inline font-semibold">{t(YOUTH_LABEL)}:</dt> <dd className="inline">{t(YOUTH_HELP)}</dd></div>
       {(Object.keys(DATE_LABEL) as (keyof typeof DATE_LABEL)[]).map(key =>
         <div key={key}><dt className="inline font-semibold">{t(DATE_LABEL[key])}:</dt> <dd className="inline">{t(DATE_HELP[key])}</dd></div>)}
     </dl>

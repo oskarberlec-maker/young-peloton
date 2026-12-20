@@ -57,6 +57,8 @@ export const UI_DICT: Dict = {
   "Field": ["Zasedba", "Partecipanti", "Teilnehmerfeld", "Peloton"],
   "Open race · all categories": ["Odprta dirka · vse kategorije", "Gara open · tutte le categorie", "Offenes Rennen · alle Kategorien", "Course open · toutes catégories"],
   "U19 riders start together with riders of other categories: every licensed rider can enter, not only juniors.": ["Mladinci štartajo skupaj s kolesarji drugih kategorij: prijavi se lahko vsak kolesar z licenco, ne le mladinci.", "Gli juniores partono insieme ai corridori di altre categorie: può iscriversi ogni corridore tesserato, non solo gli juniores.", "U19-Fahrer starten zusammen mit Fahrern anderer Kategorien: Jeder lizenzierte Fahrer kann melden, nicht nur Junioren.", "Les U19 partent avec des coureurs d’autres catégories : tout coureur licencié peut s’engager, pas seulement les juniors."],
+  "Youth race · with U17 riders": ["Mladinska dirka · s kadeti U17", "Gara giovanile · con allievi U17", "Nachwuchsrennen · mit U17", "Course jeunes · avec U17"],
+  "U19 riders start together with U17 (cadet) riders; adult categories do not take part.": ["Mladinci štartajo skupaj s kadeti (U17); odrasle kategorije ne nastopajo.", "Gli juniores partono insieme agli allievi (U17); le categorie adulte non partecipano.", "U19-Fahrer starten zusammen mit U17-Fahrern; Erwachsenenkategorien nehmen nicht teil.", "Les U19 partent avec les cadets (U17) ; les catégories adultes ne participent pas."],
   "Date label": ["Oznaka datuma", "Etichetta data", "Terminkennzeichnung", "Étiquette de date"],
   "Race level": ["Raven dirke", "Livello gara", "Rennniveau", "Niveau de la course"],
   "Race sublevel": ["Podraven dirke", "Sottolivello", "Unterniveau", "Sous-niveau"],
