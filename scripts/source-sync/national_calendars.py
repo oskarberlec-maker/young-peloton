@@ -39,9 +39,10 @@ YEAR = 2027
 WINDOW_DAYS = 42
 MAX_PAGES_PER_READER = 40
 MAX_DETAILS_PER_READER = 60
+CLASS_CACHE_DAYS = 7
 MAX_NEW_EDITIONS_PER_READER = 150
 SEX = {'M': 'U19M', 'U19M': 'U19M', 'Ž': 'U19W', 'U19W': 'U19W'}
-COUNTRY_NAMES = {'IT': 'Italija', 'ES': 'Španija', 'BE': 'Belgija', 'NL': 'Nizozemska'}
+COUNTRY_NAMES = {'IT': 'Italija', 'ES': 'Španija', 'BE': 'Belgija', 'NL': 'Nizozemska', 'NO': 'Norveška'}
 # Younger, older-only or non-road events are never a new U19 race.
 NOT_U19_NAME = re.compile(r'\b(?:u ?1[0-7]|cadet[ea]?s?|kadete\w*|alevin\w*|infantil\w*|escolar\w*|principiant\w*|'
                           r'nieuwelingen|aspiranten|beloften|esordienti|allievi|giovanissimi|master\w*|'
@@ -52,7 +53,7 @@ OPEN_FIELD = re.compile(r'\b(?:elite\w*|sub ?23|u ?23|seniors?|senioren|masters?
 OPEN_STATUS = ('New open race: juniors race together with riders of other categories, every licensed rider can enter; '
                '2027 dates published in the official national federation calendar.')
 TIME_TRIAL_NAME = re.compile(r'\b(?:tijdrijden|tijdrit|crono\w*|kronoeskalada|contrarreloj|contrarellotge|contrarrellotge|cri|'
-                             r'chrono|\w*zeitfahren|erlojupeko)\b')
+                             r'chrono|\w*zeitfahren|erlojupeko|bakketempo|lagtempo|temporitt)\b')
 # A stage of a stage race listed as its own day ("… - ETAPA 3", "1. etapp").
 STAGE_NAME = re.compile(r'\b(?:etapa|etape|etappe|etapp|stage)\s*\d*\b|\betapa\d+\b')
 # "… DIA 1", "… - DIA", "(1º DIA)": numbered days of one event.
@@ -673,7 +674,88 @@ class EJL:
         return False
 
 
-READERS = (FCI(), RFEC(), CyclingVlaanderen(), KNWU(), SwissCycling(), BelgianCycling(), EJL(),
+class NCF:
+    """Norges Cykleforbund: sykling.no/sykkelritt/terminliste is EQ Timing's event list.
+
+    The season comes from EQ Timing's public event API (validated NCF road
+    events only; robots.txt disallows only start lists). The list has no
+    classes, so each event's classes are read from its event record, cached
+    and refreshed weekly: a junior class ("M Junior", "Mjr", "K Junior",
+    "Kjr", or ages 17-18) makes the event a U19 race for that sex.
+    """
+    name, country, adapter = 'NCF', 'NO', 'national-calendar-ncf-v1'
+    host = 'live.eqtiming.com'
+    ORGANIZATION, ROAD = 13, 64
+    classes_from_detail = True
+    # Tours, fitness rides, masters cups and camps are not competitive U19 races.
+    NOT_RACE_LEVELS = re.compile(r'\b(?:turritt|trimritt|mastercup|samling)\b')
+    JUNIOR_CLASS = re.compile(r'^(?:m|k|menn|kvinner|herrer|damer|gutter|jenter)?\s*-?\s*(?:junior|jr|jun)\b'
+                              r'|^junior\s*(?:menn|kvinner|herrer|damer|m|k)$')
+
+    def seeds(self):
+        return [f'https://{self.host}/api/Events?' + urlencode(
+            {'dateFrom': f'{YEAR}-01-01T00:00:00', 'dateTo': f'{YEAR}-12-31T23:59:59', 'organizationId': self.ORGANIZATION,
+             'sportIds': self.ROAD, 'take': 1000, 'dateSort': 'true', 'desc': 'false', 'onlyValidated': 'true'})]
+
+    def covers(self, url):
+        p = urlsplit(url)
+        return (p.hostname, p.path.rstrip('/')) == ('sykling.no', '/sykkelritt/terminliste')
+
+    def parse(self, body, url):
+        events = json.loads(body)
+        if not isinstance(events, list):
+            raise ValueError('EQ Timing event list is not a list')
+        entries = []
+        for event in events:
+            try:
+                eid = int(event['Id'])
+                start = dt.date.fromisoformat(str(event.get('Starttime') or event['Date'])[:10])
+                end = dt.date.fromisoformat(str(event.get('EndTime') or event.get('Starttime') or event['Date'])[:10])
+            except (KeyError, TypeError, ValueError):
+                continue
+            organization = (event.get('Organization') or {}).get('Id')
+            sport = (event.get('Sport') or {}).get('Id')
+            if start.year != YEAR or end < start or (end - start).days > 20 or organization != self.ORGANIZATION:
+                continue
+            level = str((event.get('Sportlevel') or {}).get('Name') or '')
+            name = html.unescape(str(event.get('Name') or '')).strip()
+            if not 2 <= len(name) <= 200 or any(c in name for c in '<>'):
+                continue
+            cancelled = bool((event.get('Signup') or {}).get('Cancelled'))
+            entries.append(_entry(eventId=str(eid), name=name, date=start.isoformat(), enddate=end.isoformat(),
+                                  discipline=str((event.get('Dicipline') or {}).get('Name') or ''), category=level,
+                                  # Provisional: fetch_details replaces them with the event's junior classes.
+                                  sexes={'U19M', 'U19W'}, uci=bool(re.search(r'\buci\b', normalized(level))),
+                                  road=sport == self.ROAD, cancelled=cancelled,
+                                  place=str((event.get('City') or {}).get('Name') or ''), region='',
+                                  sourceUrl=f'https://{self.host}/api/Event/{eid}', calendarUrl=url))
+        return entries, []
+
+    def needs_detail(self, entry):
+        return True
+
+    def parse_detail(self, body, entry):
+        """Junior classes of one event record; None when the record is not this event."""
+        event = json.loads(body)
+        if not isinstance(event, dict) or str(event.get('UID')) != str(entry['eventId']):
+            return None
+        sexes, names = set(), []
+        for item in (event.get('Klasser') or {}).values():
+            label = ' '.join(str(item.get('Navn') or '').split())
+            ages = (item.get('AlderFom'), item.get('AlderTom'))
+            if self.JUNIOR_CLASS.search(normalized(label)) or ages == (17, 18):
+                sex = {'m': 'U19M', 'f': 'U19W', 'k': 'U19W'}.get(str(item.get('Kjonn') or '').lower())
+                if sex:
+                    sexes.add(sex)
+                    names.append(label)
+        return {'sexes': sexes, 'classes': sorted(set(names)), 'cancelled': False, 'enddate': entry['enddate']}
+
+    def new_race_class(self, entry, sex):
+        # A junior class in a competitive event (not a tour, fitness ride or masters cup).
+        return not self.NOT_RACE_LEVELS.search(normalized(entry['category']))
+
+
+READERS = (FCI(), RFEC(), CyclingVlaanderen(), KNWU(), SwissCycling(), BelgianCycling(), EJL(), NCF(),
            *(SpanishRegion(*region) for region in SPANISH_REGIONS))
 
 
@@ -778,8 +860,18 @@ def season_redirect(url, final):
     return bool(years) and all(int(y) < YEAR for y in years)
 
 
-def fetch_details(fetcher, reader, entries):
-    """Event pages for entries whose calendar row lacks the end date."""
+def fetch_details(fetcher, reader, entries, cache=None, today=None):
+    """Event pages for entries whose calendar row lacks the end date or the classes.
+
+    A reader with `classes_from_detail` (NCF) learns each entry's junior classes
+    from its event record. Those are kept in `cache` (event ID -> classes and
+    day read) and refreshed after CLASS_CACHE_DAYS, so a season of event
+    records is spread over several days instead of fetched daily. Entries
+    whose classes are not known yet carry no sex and are left for a later run.
+    Returns the number of pages read, or for such a reader the updated cache.
+    """
+    if getattr(reader, 'classes_from_detail', False):
+        return _fetch_classes(fetcher, reader, entries, dict(cache or {}), today or dt.date.today())
     needed = [e for e in entries if reader.needs_detail(e)][:MAX_DETAILS_PER_READER]
     for entry in needed:
         try:
@@ -794,6 +886,36 @@ def fetch_details(fetcher, reader, entries):
         elif detail:
             entry['cancelled'] = True
     return len(needed)
+
+
+def _fetch_classes(fetcher, reader, entries, cache, today):
+    if not entries:
+        return cache  # a failed or empty calendar read keeps what is known
+    def age(item):
+        try:
+            return (today - dt.date.fromisoformat(item['checkedOn'])).days
+        except (KeyError, TypeError, ValueError):
+            return 10 ** 6
+    stale = sorted((e for e in entries if age(cache.get(str(e['eventId']), {})) >= CLASS_CACHE_DAYS),
+                   key=lambda e: age(cache.get(str(e['eventId']), {})), reverse=True)
+    for entry in stale[:MAX_DETAILS_PER_READER]:
+        try:
+            response = fetcher.get(entry['sourceUrl'], {})
+            if response.get('redirectedHost'):
+                continue
+            detail = reader.parse_detail(response['body'].decode('utf-8', errors='replace'), entry)
+        except Exception:
+            continue
+        if detail is not None:
+            cache[str(entry['eventId'])] = {'sexes': sorted(detail['sexes']), 'classes': detail['classes'][:10],
+                                            'checkedOn': today.isoformat()}
+    for entry in entries:
+        known = cache.get(str(entry['eventId']))
+        entry['sexes'] = set(known['sexes']) if known else set()
+        if known and known['classes']:
+            entry['category'] = f"{entry['category']} · {', '.join(known['classes'])}"
+    listed = {str(e['eventId']) for e in entries}
+    return {eid: item for eid, item in cache.items() if eid in listed}
 
 
 # -------------------------------------------------------------------- matching
