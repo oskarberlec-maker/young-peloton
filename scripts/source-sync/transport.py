@@ -96,7 +96,11 @@ class Fetcher:
         if not addresses or any(not ipaddress.ip_address(a[4][0]).is_global for a in addresses):
             raise ValueError('Non-public address')
 
-    def get(self, url, previous, headers=None):
+    def get(self, url, previous, headers=None, data=None):
+        """GET `url`, or with `data` (an encoded form) POST it, as a calendar's own search form does.
+
+        A POST is never redirected or conditional; its cookies come back in `setCookie`.
+        """
         original_host = urlsplit(url).hostname
         original_resource = (urlsplit(url).path.rstrip('/'), urlsplit(url).query)
         for _ in range(5):
@@ -113,23 +117,26 @@ class Fetcher:
                     time.sleep(max(0, 1.0 - (time.monotonic() - self.last.get(host, 0))))
                     request_headers = {'User-Agent': UA, 'Accept': 'text/html,application/json,application/pdf;q=0.8,*/*;q=0.5',
                                        **(headers or {})}
-                    if previous.get('etag'):
+                    if data is not None:
+                        request_headers.setdefault('Content-Type', 'application/x-www-form-urlencoded; charset=UTF-8')
+                    elif previous.get('etag'):
                         request_headers['If-None-Match'] = previous['etag']
-                    if previous.get('lastModified'):
+                    if previous.get('lastModified') and data is None:
                         request_headers['If-Modified-Since'] = previous['lastModified']
                     retry_delay = 2 ** attempt
                     try:
                         self.safe(url)
                         with self.lock:
                             self.requests += 1
-                        response = self.opener.open(urllib.request.Request(transport_url(url), headers=request_headers), timeout=25)
+                        response = self.opener.open(urllib.request.Request(transport_url(url), data=data, headers=request_headers,
+                                                                           method='POST' if data is not None else 'GET'), timeout=25)
                         try:
                             body = response.read(MAX_BYTES + 1)
                             content_type = response.headers.get_content_type()
                             result = {'body': body, 'contentType': content_type, 'etag': response.headers.get('ETag'),
                                       'lastModified': response.headers.get('Last-Modified'), 'finalUrl': url,
                                       'redirectedHost': host != original_host or (urlsplit(url).path.rstrip('/'), urlsplit(url).query) != original_resource,
-                                      'httpStatus': response.status}
+                                      'httpStatus': response.status, 'setCookie': response.headers.get_all('Set-Cookie') or []}
                         finally:
                             response.close()
                         if len(body) > MAX_BYTES:
@@ -145,6 +152,8 @@ class Fetcher:
                             self.transient_failures[host] = 0
                             return {'notModified': True, 'httpStatus': 304}
                         if error.code in (301, 302, 303, 307, 308):
+                            if data is not None:
+                                raise ValueError('Form request redirected')
                             url = canonical(urljoin(url, error.headers.get('Location', '')))
                             previous = {}  # Validators belong to the resource that issued them.
                             break
