@@ -408,6 +408,12 @@ class KNWU:
         # Only approved races in the junior categories are read at all.
         return True
 
+    @staticmethod
+    def event_page(url):
+        # mijn.knwu.nl renders event pages in the browser from the same API.
+        p = urlsplit(url)
+        return p.hostname == 'mijn.knwu.nl' and bool(re.fullmatch(r'/calendar/events/\d{1,8}/?', p.path))
+
     def finalize(self, entries):
         """One entry per event and sex: a multi-day event spans its races' dates."""
         groups = defaultdict(list)
@@ -469,6 +475,12 @@ class SwissCycling:
         p = urlsplit(url)
         return p.hostname == self.host and p.path.startswith('/de/veranstaltungen/kalender') and \
             parse_qs(p.query).get('y', [str(YEAR)]) == [str(YEAR)] and 'race' not in parse_qs(p.query)
+
+    def event_page(self, url):
+        # "?race=9667": the same season table again, opened at one race (old host too).
+        p = urlsplit(url)
+        return (p.hostname in (self.host, 'swisscycling.ch') and p.path.startswith('/de/veranstaltungen/kalender')
+                and 'race' in parse_qs(p.query))
 
     def parse(self, body, url):
         entries = []
@@ -646,6 +658,10 @@ class EJL:
     def covers(self, url):
         return url.rstrip('/') == 'https://ejl.ee/voistlused/voistluskalender'
 
+    def event_page(self, url):
+        p = urlsplit(url)
+        return p.hostname == self.host and bool(re.fullmatch(r'/voistlus/\d{1,8}/?', p.path))
+
     def parse(self, body, url):
         entries = []
         for href, rid, day, month, year, discipline, name, category in self.ITEM.findall(body):
@@ -688,6 +704,19 @@ def covered(url, events=None):
         if hasattr(reader, 'covers') and reader.covers(url):
             return reader.name
     return (events or {}).get(event_key(url))
+
+
+def calendar_event_page(url):
+    """The reader whose calendar already holds everything this event page shows.
+
+    Such pages carry no structured data of their own (a re-rendered season
+    table or a browser-rendered app), so reading them daily only loads the
+    federation's server: Swiss Cycling denied access after ~220 such requests a day.
+    """
+    for reader in READERS:
+        if hasattr(reader, 'event_page') and reader.event_page(url):
+            return reader.name
+    return None
 
 
 def event_key(url):

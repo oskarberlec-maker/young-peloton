@@ -24,7 +24,7 @@ from pdf_evidence import pdf_evidence
 from conflicts import reconcile
 from ffc_discovery import event_id as ffc_event_id, calendar_entries as ffc_entries, detail as ffc_detail, non_junior_detail
 from confirmations import edition as new_edition
-from national_calendars import read_calendars, fetch_details, plan as national_plan, covered as national_reader_for, event_sources, READERS as NATIONAL_READERS, tidy_new_races, edition_2027
+from national_calendars import read_calendars, fetch_details, plan as national_plan, covered as national_reader_for, calendar_event_page, event_sources, READERS as NATIONAL_READERS, tidy_new_races, edition_2027
 from relevance import prune, protected
 
 from reporting import (review_category, coverage, review_reasons, review_issue, legacy_review_reasons, host_summaries,
@@ -181,7 +181,10 @@ def run(args):
     skipped = {}
     for u in registry:
         host = urlsplit(u).hostname
-        if host in parked:
+        if not args.fixtures and calendar_event_page(u):
+            # The national calendar read below gives this event's dates and categories.
+            skipped[u] = 'nationalCalendarEvent'
+        elif host in parked:
             if probes.get(host) != u:
                 skipped[u] = 'parkedHost'
             # The weekly probe is always sent, even if the rotation would skip it.
@@ -224,6 +227,7 @@ def run(args):
     counts['sourceCleanup'] = {k: cleanup[k] for k in ('byReason', 'topHosts')}
     counts['notDueToday'] = sum(reason == 'notDueToday' for reason in skipped.values())
     counts['parkedHostSources'] = sum(reason == 'parkedHost' for reason in skipped.values())
+    counts['nationalCalendarEventPages'] = sum(reason == 'nationalCalendarEvent' for reason in skipped.values())
     counts['scheduledSources'] = len(urls)
     review = []
     fixtures = Path(args.fixtures) if args.fixtures else None
@@ -447,6 +451,8 @@ def run(args):
                         entry['raceIds'] = sorted(set(entry['raceIds']) | {rid})
                     continue
                 if child not in discovered and len(discovered) >= MAX_DISCOVERED_PER_RUN:
+                    continue
+                if not args.fixtures and calendar_event_page(child):
                     continue
                 entry = discovered.setdefault(child, {'races': set(), 'primary': set(), 'secondary': set(), 'parent': url})
                 if rid is not None:
