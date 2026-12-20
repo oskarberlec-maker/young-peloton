@@ -49,6 +49,11 @@ NOT_U19_NAME = re.compile(r'\b(?:u ?1[0-7]|cadet[ea]?s?|kadete\w*|alevin\w*|infa
                           r'talentsichtung\w*|trainingswedstrijd\w*|trainingsrennen|marcha)\b')
 # Adult categories in a calendar's category list: juniors then race in an open field.
 OPEN_FIELD = re.compile(r'\b(?:elite\w*|sub ?23|u ?23|seniors?|senioren|masters?|amateurs?|open|absolut[oa]s?)\b')
+# Spanish calendars list each race's categories ("3.2 · Cadete, Cadete Fem., Junior").
+JUNIOR_FIELDS = {'junior', 'junior fem'}
+YOUTH_FIELDS = {'cadete', 'cadete fem', 'cadetes', 'cadetes fem'}
+YOUTH_STATUS = ('New youth race: juniors race together with cadets (U17) only; '
+                '2027 dates published in the official national federation calendar.')
 OPEN_STATUS = ('New open race: juniors race together with riders of other categories, every licensed rider can enter; '
                '2027 dates published in the official national federation calendar.')
 TIME_TRIAL_NAME = re.compile(r'\b(?:tijdrijden|tijdrit|crono\w*|kronoeskalada|contrarreloj|contrarellotge|contrarrellotge|cri|'
@@ -277,7 +282,17 @@ class RFEC:
     def new_race_class(entry, sex):
         # 1.14/2.14 junior men, 1.15/1.16 women's classes that list junior
         # women, or a UCI WJ class; never master (1.25) or school (CEDE) events.
-        return bool(re.match(r'[12]\.1[456]\b|[12]\.\d+\.? ?WJ\b', entry['category']))
+        # Regional class codes ("6.5.", "14.C") count when juniors are the only
+        # listed category.
+        listed = listed_categories(entry)
+        return bool(re.match(r'[12]\.1[456]\b|[12]\.\d+\.? ?WJ\b', entry['category'])
+                    or (_own_junior(sex) in listed and listed <= JUNIOR_FIELDS))
+
+    @staticmethod
+    def youth_race(entry, sex):
+        # Juniors and cadets only: a youth race, never one with schools or adults.
+        listed = listed_categories(entry)
+        return _own_junior(sex) in listed and bool(listed & YOUTH_FIELDS) and listed <= JUNIOR_FIELDS | YOUTH_FIELDS
 
     def needs_detail(self, entry):
         return False
@@ -849,6 +864,16 @@ def one_event(country, races):
     return all(_days(b['date'], a.get('enddate') or a['date']) in (0, 1) for a, b in zip(races, races[1:]))
 
 
+def listed_categories(entry):
+    """'3.2 · Cadete, Junior Fem.' -> {'cadete', 'junior fem'}; empty without a list."""
+    _, sep, listed = (entry.get('category') or '').partition(' · ')
+    return {normalized(v).strip().rstrip('.').strip() for v in listed.split(',') if v.strip()} if sep else set()
+
+
+def _own_junior(sex):
+    return 'junior' if sex == 'U19M' else 'junior fem'
+
+
 def open_field(entry):
     """The calendar lists adult categories (elite, U23, masters, amateurs, open) next to the juniors."""
     text = normalized(' '.join([entry.get('category') or '', *entry.get('groups', ())]))
@@ -1091,7 +1116,7 @@ def tidy_new_races(confirmed, now, history):
     """
     changed = []
     for rid, race in list(confirmed.items()):
-        if not race.get('status', '').startswith(('New race:', 'New open race:')):
+        if not race.get('status', '').startswith(('New race:', 'New open race:', 'New youth race:')):
             continue
         if race.get('openRace') and NOT_U19_NAME.search(normalized(race.get('name', ''))):
             history['changes'].append({'at': now, 'raceId': rid, 'sourceUrl': race.get('sourceUrl', ''),
@@ -1126,8 +1151,12 @@ def new_races(reader, unknown, races_2027, now, edition, stats, out):
         entry, sex, _ = item
         groups[(sex, race_key(reader.country, DAY_SUFFIX.sub('', entry['name'])))].append(item)
     additions = []
+    def youth(entry, sex):
+        return bool(getattr(reader, 'youth_race', None) and reader.youth_race(entry, sex))
+
     for (sex, _), items in groups.items():
-        items.sort(key=lambda item: item[0]['date'])
+        # Same-day classes of one event: a junior-only field comes before a youth one.
+        items.sort(key=lambda item: (item[0]['date'], youth(item[0], sex)))
         # Numbered days, or one name repeated on consecutive days, are one event.
         numbered = len(items) > 1 and (all(DAY_SUFFIX.search(entry['name']) for entry, _, _ in items) or
                                        len({normalized(entry['name']) for entry, _, _ in items}) == 1)
@@ -1144,7 +1173,11 @@ def new_races(reader, unknown, races_2027, now, edition, stats, out):
         if NOT_U19_NAME.search(normalized(first['name'])):
             report(items, 'junior road race not in Young Peloton; class or name does not show a U19-only race')
             continue
-        if not reader.new_race_class(first, sex):
+        youth_race = youth(first, sex)
+        if youth_race and getattr(reader, 'known_confirmed_only', False):
+            report(items, 'junior road race not in Young Peloton; juniors race with cadets')
+            continue
+        if not youth_race and not reader.new_race_class(first, sex):
             # Not a U19-only class: listed only as an open race, labelled as such.
             if not open_field(first) or getattr(reader, 'known_confirmed_only', False):
                 report(items, 'junior road race not in Young Peloton; class or name does not show a U19-only or open race')
@@ -1184,9 +1217,12 @@ def new_races(reader, unknown, races_2027, now, edition, stats, out):
         new = edition(base, fields, first['sourceUrl'], now)
         new.update(officialEventId=official,
                    sourceLinks=sorted({entry['sourceUrl'] for entry, _, _ in items} | {first['calendarUrl']}),
-                   status=OPEN_STATUS if open_race else 'New race: 2027 dates published in the official national federation calendar.')
+                   status=YOUTH_STATUS if youth_race else OPEN_STATUS if open_race else
+                   'New race: 2027 dates published in the official national federation calendar.')
         if open_race:
             new['openRace'] = 1
+        elif youth_race:
+            new['openRace'] = 2
         additions.append({'newEdition': new, 'sourceUrl': first['sourceUrl'], 'adapter': reader.adapter})
         stats['newRaces'] += 1
     return additions

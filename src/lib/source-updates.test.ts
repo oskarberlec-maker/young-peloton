@@ -67,6 +67,8 @@ describe('confirmed 2027 editions',()=>{
   const open={...race,id:'confirmed-2027-1234567890abcdef1234',openRace:1,source2026Id:'',sourceUpdatedAt:'2026-12-16T00:00:00Z'};
   expect(mergeConfirmed2027([],{schemaVersion:1,confirmed2027:{[open.id]:open}})[0]!.openRace).toBe(1);
   expect(mergeConfirmed2027([],{schemaVersion:1,confirmed2027:{[open.id]:{...open,openRace:'yes'}}})).toHaveLength(0);
+  expect(mergeConfirmed2027([],{schemaVersion:1,confirmed2027:{[open.id]:{...open,openRace:2}}})[0]!.openRace).toBe(2);
+  expect(mergeConfirmed2027([],{schemaVersion:1,confirmed2027:{[open.id]:{...open,openRace:3}}})).toHaveLength(0);
  });
 });
 
