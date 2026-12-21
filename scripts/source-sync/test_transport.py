@@ -1,3 +1,4 @@
+import pinned_season  # noqa: F401  (first: sets the season)
 import unittest
 import urllib.request
 from core import canonical, transport_url

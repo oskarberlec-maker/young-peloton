@@ -1,3 +1,4 @@
+import pinned_season  # noqa: F401  (first: sets the season)
 import unittest
 from unittest.mock import patch
 from catalogue import source_catalogue, excel_result_sources, combined_source_catalogue, linked_source_catalogue

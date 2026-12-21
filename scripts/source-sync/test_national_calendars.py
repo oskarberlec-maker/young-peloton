@@ -1,4 +1,5 @@
 """National calendar readers and source cleanup (layouts checked 2026-12-06)."""
+import pinned_season  # noqa: F401  (first: sets the season)
 import json
 import unittest
 

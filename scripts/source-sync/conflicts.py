@@ -1,6 +1,7 @@
 """Conflicting official dates need review; iteration order must never decide."""
 from collections import defaultdict
 from confirmations import identity
+from season import YEAR
 
 
 def unique_evidence(items):
@@ -28,7 +29,7 @@ def reconcile(proposals, new_editions, verified=()):
         pairs = {(item['fields']['date'], item['fields']['enddate']) for item in evidence}
         if len(pairs) > 1:
             review.append({'raceId': rid, 'sourceUrl': evidence[0]['sourceUrl'],
-                           'category': 'date_conflict', 'reason': 'Conflicting 2027 dates from supported sources; existing dates retained',
+                           'category': 'date_conflict', 'reason': f'Conflicting {YEAR} dates from supported sources; existing dates retained',
                            'evidence': unique_evidence([{'sourceUrl': item['sourceUrl'], 'fields': item['fields']} for item in evidence])})
         elif changes:
             accepted.append(changes[0])
@@ -40,7 +41,7 @@ def reconcile(proposals, new_editions, verified=()):
         pairs = {(item['newEdition']['date'], item['newEdition']['enddate']) for item in candidates}
         if len(pairs) > 1:
             review.append({'sourceUrl': candidates[0]['sourceUrl'],
-                           'category': 'date_conflict', 'reason': 'Conflicting 2027 edition dates; no new edition added',
+                           'category': 'date_conflict', 'reason': f'Conflicting {YEAR} edition dates; no new edition added',
                            'evidence': unique_evidence([{'sourceUrl': item['sourceUrl'], 'date': item['newEdition']['date'],
                                          'enddate': item['newEdition']['enddate']} for item in candidates])})
         else:

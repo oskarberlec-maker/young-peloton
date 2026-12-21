@@ -9,6 +9,8 @@ the digest is only printed. A notification problem never fails a publication.
 import json
 import urllib.error
 
+from season import YEAR
+
 ISSUE_TITLE = 'Daily race reader: what changed'
 SITE = 'https://www.youngpeloton.eu/race/'
 MAX_LINES = 25
@@ -30,7 +32,7 @@ def build_digest(report, history):
     breakers = [item for item in report.get('review', []) if item.get('category') == 'safety_circuit_breaker']
     lines = [f"**Daily source check {str(report.get('lastRunAt', ''))[:16].replace('T', ' ')} UTC**", '']
     if added:
-        lines.append(f'New 2027 races ({len(added)}):')
+        lines.append(f"New {report.get('targetYear', YEAR)} races ({len(added)}):")
         for change in added[:MAX_LINES]:
             race = change.get('after') or {}
             lines.append(f"- [{race.get('name', change.get('raceId'))}]({SITE}{change.get('raceId')}) "

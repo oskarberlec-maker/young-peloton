@@ -5,6 +5,8 @@ import shutil
 import subprocess
 import tempfile
 
+from season import YEAR_PATTERN
+
 
 def pdf_evidence(body):
     if not body.startswith(b'%PDF-'):
@@ -26,7 +28,7 @@ def pdf_evidence(body):
         text = output.read_text(errors='replace')
     lines = text.splitlines()
     # Include nearby category/name context, but never attach a date across rows.
-    indices = [i for i, line in enumerate(lines) if re.search(r'(?<!\d)2027(?!\d)', line)]
+    indices = [i for i, line in enumerate(lines) if YEAR_PATTERN.search(line)]
     snippets = [' '.join(lines[max(0, i-1):i+2])[:700] for i in indices[:20]]
     return {'has2027': bool(indices), 'snippets': snippets, 'pagesLimitedTo': 40,
             'publication': 'manual-review-only'}

@@ -1,4 +1,5 @@
 """V18: Portugal (FPC), Ireland and Northern Ireland, Baden-Württemberg, Romania/Bulgaria, Slovenia/Croatia, North Macedonia."""
+import pinned_season  # noqa: F401  (first: sets the season)
 import json
 import unittest
 

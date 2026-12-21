@@ -1,18 +1,20 @@
 """Drop stored sources that cannot carry information about a future season.
 
-The archive holds tens of thousands of links collected for the 2026 season:
+The archive holds tens of thousands of links collected for finished seasons:
 result lists, start lists, PDFs, timing pages, social media posts and event
-records whose ID belongs to one season only. The 2027 edition of such a race
+records whose ID belongs to one season only. The next edition of such a race
 gets a new record, which national calendars find. Reading the old links every
-day costs hours, produces review noise and can never confirm a 2027 date.
+day costs hours, produces review noise and can never confirm a date of the season being read.
 
 A rule only names *what kind of link* this is. Whether a dropped link would
 have mattered is decided by `protected`, which always wins: anything tied to
-a 2027 race, carrying 2027 in its address, discovered from a 2027 page or with
-any previously recorded 2027 evidence stays monitored.
+a race of this season, carrying its year in the address, discovered from a page
+of this season or with any recorded evidence for it stays monitored.
 """
 import re
 from urllib.parse import urlsplit, parse_qs
+
+from season import PAST_YEARS, YEAR, YEAR_PATTERN
 
 SOCIAL = ('facebook.com', 'instagram.com', 't.me', 'twitter.com', 'x.com', 'youtube.com', 'youtu.be',
           'tiktok.com', 'strava.com', 'linkedin.com', 'vk.com', 'flickr.com')
@@ -26,21 +28,22 @@ DOCUMENT = re.compile(r'\.(?:pdf|docx?|xlsx?|pptx?|odt|ods|csv|zip|rar|jpe?g|png
 RESULTS = re.compile(r'(?i)(?:^|[/_.-])(?:results?|uitslag(?:en)?|clasificaci(?:on|ones)|clasificacionprueba|'
                      r'classifica|classement|resultat[s]?|resultados|wyniki|vysledky|ergebnis(?:se|liste)?|'
                      r'tulokset|eredmenyek|rezultati|startlist[e]?|startliste|start-list)(?:$|[/_.-])')
-# A date of the old season in the path: gara_juniores_35577_2026_05_10_..., 20260425_...
-DATED_2026 = re.compile(r'(?<!\d)2026[-_/]?(?:0[1-9]|1[0-2])[-_/]?(?:0[1-9]|[12]\d|3[01])(?!\d)')
+# A date of a finished season in the path: gara_juniores_35577_2026_05_10_..., 20260425_...
+PAST = '(?:' + '|'.join(map(str, PAST_YEARS)) + ')'
+DATED_PAST = re.compile(rf'(?<!\d){PAST}[-_/]?(?:0[1-9]|1[0-2])[-_/]?(?:0[1-9]|[12]\d|3[01])(?!\d)')
 CALENDAR_PATH = re.compile(r'(?i)calend|kalend|event-finder|terminliste')
-# The exclusive end of a 2026 window (interval=2026-01-01/2027-01-01) is not 2027 content.
-WINDOW_END = re.compile(r'2027-01-01|01(?:/|%2F)01(?:/|%2F)2027')
+# The exclusive end of last year's window (interval=2026-01-01/2027-01-01) is not 2027 content.
+WINDOW_END = re.compile(rf'{YEAR}-01-01|01(?:/|%2F)01(?:/|%2F){YEAR}')
 
 
-def mentions_2027(url):
-    return bool(re.search(r'(?<!\d)2027(?!\d)', WINDOW_END.sub('', url)))
+def mentions_season(url):
+    return bool(YEAR_PATTERN.search(WINDOW_END.sub('', url)))
 
 
 def past_season_calendar(url):
     """A federation calendar view restricted to an earlier season."""
     p = urlsplit(url)
-    return bool(CALENDAR_PATH.search(p.path) and re.search(r'(?<!\d)2026(?!\d)', p.query) and not mentions_2027(url))
+    return bool(CALENDAR_PATH.search(p.path) and re.search(rf'(?<!\d){PAST}(?!\d)', p.query) and not mentions_season(url))
 
 
 def _host_in(host, suffixes):
@@ -48,12 +51,12 @@ def _host_in(host, suffixes):
 
 
 def season_record(url):
-    """Event records whose ID or address belongs to one season (not 2027)."""
+    """Event records whose ID or address belongs to one season (not the one being read)."""
     p = urlsplit(url)
     host, path, query = (p.hostname or '').lower(), p.path, parse_qs(p.query)
-    if host == 'competitions.ffc.fr' and re.match(r'/calendrier/competition/(?!2027/)\d{4}/', path):
+    if host == 'competitions.ffc.fr' and re.match(rf'/calendrier/competition/(?!{YEAR}/)\d{{4}}/', path):
         return True
-    if host == 'www.uci.org' and re.match(r'/competition-details/(?!2027/)\d{4}/', path):
+    if host == 'www.uci.org' and re.match(rf'/competition-details/(?!{YEAR}/)\d{{4}}/', path):
         return True
     if host == 'www.federciclismo.it' and path.rstrip('/').endswith('/dettaglio-gara'):
         return True
@@ -76,19 +79,19 @@ def season_record(url):
         method = query.get('method', [''])[0]
         if re.fullmatch(r'races/\d+\.json', method) or path.startswith('/competitie/uitslagen'):
             return True
-        if method == 'races.json' and query.get('from_date', [''])[0][:4] not in ('', '2027'):
+        if method == 'races.json' and query.get('from_date', [''])[0][:4] not in ('', str(YEAR)):
             return True
     if host == 'cyclingaustria.at' and query.get('option') == ['com_eventsarchiv']:
         return True
-    if host == 'www.fcwb.be' and re.fullmatch(r'\d{2}(?!2027)\d{4}', query.get('DateEpreuve', [''])[0]):
+    if host == 'www.fcwb.be' and re.fullmatch(rf'\d{{2}}(?!{YEAR})\d{{4}}', query.get('DateEpreuve', [''])[0]):
         return True
     if host == 'www.pzkol.pl' and re.match(r'/kalendarz/\d+,', path):
         return True
-    return bool(DATED_2026.search(path))
+    return bool(DATED_PAST.search(path))
 
 
 def irrelevant_reason(url):
-    """Why a link can never hold 2027 information, or None to keep it."""
+    """Why a link can never hold information about this season, or None to keep it."""
     p = urlsplit(url)
     host = (p.hostname or '').lower()
     if _host_in(host, SOCIAL):
@@ -109,7 +112,7 @@ def irrelevant_reason(url):
 
 
 def withdrawn_ffc_page(url, entry, record, discovered):
-    """An FFC 2027 detail page that is gone, linked to no race and never gave
+    """An FFC detail page of this season that is gone, linked to no race and never gave
     evidence: the event was withdrawn or renamed on the FFC calendar."""
     record = record or {}
     return (urlsplit(url).hostname == 'competitions.ffc.fr' and url not in discovered
@@ -118,12 +121,12 @@ def withdrawn_ffc_page(url, entry, record, discovered):
 
 
 def protected(url, entry, record, race_dates, discovered, seeds):
-    """Sources that can matter for 2027 are never dropped by a rule."""
+    """Sources that can matter for this season are never dropped by a rule."""
     if url in seeds:
         return True
-    if (url in discovered or mentions_2027(url)) and not withdrawn_ffc_page(url, entry, record, discovered):
+    if (url in discovered or mentions_season(url)) and not withdrawn_ffc_page(url, entry, record, discovered):
         return True
-    if any(race_dates.get(rid, '').startswith('2027-') for rid in entry.get('races', ())):
+    if any(race_dates.get(rid, '').startswith(f'{YEAR}-') for rid in entry.get('races', ())):
         return True
     record = record or {}
     return bool(record.get('observations') or record.get('had2027Evidence') or record.get('targetYearEvidence')

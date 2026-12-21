@@ -9,6 +9,7 @@ from core import canonical, normalized, read_ffc, validate
 from confirmations import edition
 from ffc_categories import junior_code, non_junior_code
 from federation_calendar import calendar_date_evidence
+from season import YEAR
 
 # Explicit metropolitan department in the event header establishes France and
 # European scope. Overseas/unknown locations require review, not geocoding.
@@ -50,7 +51,7 @@ def _event_header(page, url, metropolitan=True):
     are whitespace-collapsed, so both are compared collapsed.
     """
     eid = event_id(url)
-    if not eid or page.after('Saison') != '2027' or page.after("N° d'épreuve") != eid:
+    if not eid or page.after('Saison') != str(YEAR) or page.after("N° d'épreuve") != eid:
         return None
     if any(len(page.values(label)) != 1 for label in ('Saison', "N° d'épreuve", 'Code épreuve', 'Durée')):
         return None
@@ -86,12 +87,12 @@ def non_junior_detail(page, url):
     category_text = ' '.join([name, *(page.after(k) or '' for k in ('Catégorie', 'Catégories'))])
     if re.search(r'\b(u19|junior\w*)\b', normalized(category_text)):
         return None
-    race = {'id': 'FR-FFC-' + eid, 'name': name, 'date': '2027-01-01', 'enddate': '2027-01-01'}
+    race = {'id': 'FR-FFC-' + eid, 'name': name, 'date': f'{YEAR}-01-01', 'enddate': f'{YEAR}-01-01'}
     observed = read_ffc(page, race, url)
     if not observed or not all(k in observed['fields'] for k in ('date', 'enddate', 'name')):
         return None
     dates = {k: observed['fields'][k] for k in ('date', 'enddate')}
-    if not all(v.startswith('2027-') for v in dates.values()):
+    if not all(v.startswith(f'{YEAR}-') for v in dates.values()):
         return None
     validate(dates, race)
     return {'eventId': eid, 'name': name, 'code': code, **dates, 'reason': reason}
@@ -123,9 +124,9 @@ OPEN_FOR_ALL = re.compile(r'1\.52(?:\.0)?')         # "Contre-la-Montre pour tou
 OPEN_WOMEN = re.compile(r'[12]\.34(?:\.0)?')        # "Femmes", only when the title names U19 / juniors
 OPEN_STATUS = {
     'M/Ž': 'Open time trial for all riders, men and women of every category (FFC code 1.52 "Contre-la-Montre pour '
-           'toutes et tous"); 2027 date published on the FFC calendar.',
+           f'toutes et tous"); {YEAR} date published on the FFC calendar.',
     'U19W': 'Open women\'s race: U19 riders start with women of every other category (FFC class "Femmes"); '
-            '2027 dates published on the FFC calendar.',
+            f'{YEAR} dates published on the FFC calendar.',
 }
 
 
@@ -172,7 +173,7 @@ def detail(page, url, now):
             or sex == 'U19W' and re.search(r'\b(masculin\w*|hommes|men)\b', normalized(name))):
         return None
     base = {'id': 'FR-FFC-' + eid, 'name': name, 'countryCode': 'FR', 'country': 'France',
-            'sex': sex, 'date': '2027-01-01', 'enddate': '2027-01-01', 'place': page.lines[i+1],
+            'sex': sex, 'date': f'{YEAR}-01-01', 'enddate': f'{YEAR}-01-01', 'place': page.lines[i+1],
             'type': kind,
             'confirmation': 'U19 confirmed', 'lat': None, 'lon': None, 'precision': '',
             'region': '', 'roadUnconfirmed': 0, 'source2026Id': ''}
@@ -180,7 +181,7 @@ def detail(page, url, now):
     if not observed or not all(k in observed['fields'] for k in ('date', 'enddate', 'name')):
         return None
     fields = {k: observed['fields'][k] for k in ('date', 'enddate')}
-    if not all(value.startswith('2027-') for value in fields.values()):
+    if not all(value.startswith(f'{YEAR}-') for value in fields.values()):
         return None
     # A one-day class over several official days ("WJ.1.1 NCUP", 2 jours).
     if kind != 'Stage race' and fields['enddate'] != fields['date']:

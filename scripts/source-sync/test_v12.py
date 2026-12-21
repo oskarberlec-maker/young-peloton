@@ -1,4 +1,5 @@
 """V12: dead and failing sources leave the daily review, decided conflicts stay quiet."""
+import pinned_season  # noqa: F401  (first: sets the season)
 import argparse
 import contextlib
 import datetime as dt

@@ -1,4 +1,5 @@
 """V14: event pages a national calendar already covers are not fetched one by one."""
+import pinned_season  # noqa: F401  (first: sets the season)
 import unittest
 
 import national_calendars as nc

@@ -3,12 +3,14 @@ import re
 from collections import Counter, defaultdict
 from urllib.parse import urlsplit
 
+from season import YEAR
+
 
 REVIEW_REASONS = {
-    'lost_2027_evidence': 'Previously verified 2027 evidence is no longer readable',
+    'lost_2027_evidence': f'Previously verified {YEAR} evidence is no longer readable',
     'unsupported_or_changed': 'Supported reader could not parse this source; no speculative update',
-    'needs_reader_2027': 'Source shows 2027 dates but no supported reader can verify them',
-    'pdf_2027_review': 'PDF mentions 2027; manual identity and category review required',
+    'needs_reader_2027': f'Source shows {YEAR} dates but no supported reader can verify them',
+    'pdf_2027_review': f'PDF mentions {YEAR}; manual identity and category review required',
     'redirected': 'Source redirects to a different resource; update the stored URL',
     'gone_redirect': 'Source page no longer exists (redirects to a home, landing or error page)',
 }

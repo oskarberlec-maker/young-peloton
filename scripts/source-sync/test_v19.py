@@ -1,4 +1,5 @@
 """V19: a race whose place is unknown is still listed on the website."""
+import pinned_season  # noqa: F401  (first: sets the season)
 import re
 import unittest
 from pathlib import Path

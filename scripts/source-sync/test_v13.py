@@ -1,5 +1,6 @@
 """V13: fewer FFC eligibility items, KNWU first-day entries of UCI stage races,
 and query IDs that became path segments."""
+import pinned_season  # noqa: F401  (first: sets the season)
 import unittest
 
 import national_calendars as nc

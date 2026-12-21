@@ -1,4 +1,5 @@
 """V17: Polish (PZKol) and Austrian (Cycling Austria) calendars; combined M/Ž races; form POSTs."""
+import pinned_season  # noqa: F401  (first: sets the season)
 import datetime as dt
 import unittest
 import urllib.request

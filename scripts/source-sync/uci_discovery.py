@@ -1,18 +1,19 @@
-"""Find confirmed 2027 European junior road races by official UCI competition ID.
+"""Find confirmed European junior road races by official UCI competition ID.
 
 The official UCI MJ and WJ calendars discover candidate IDs. The linked UCI detail record
 must independently agree on name, competition year, dates, and junior UCI class.
-A linked 2026 edition is useful for approximate map position, but NOT required
-to publish a genuinely new 2027 UCI competition.
+A linked previous edition is useful for approximate map position, but NOT required
+to publish a genuinely new UCI competition.
 """
 import re
 from urllib.parse import urlsplit
 
 from core import Page, clean_venue, normalized, uci_dates
+from season import UCI_ID, YEAR, in_season
 
-UCI_PATH = re.compile(r'/competition-details/2027/ROA/(\d+)')
+UCI_PATH = re.compile(rf'/competition-details/{YEAR}/ROA/(\d+)')
 UCI_CLASSES = {'1.1', '2.1', '1.Ncup', '2.Ncup'}
-# Junior calendars read: (code, UCI schedule category, Young Peloton sex, 2026 sexes).
+# Junior calendars read: (code, UCI schedule category, Young Peloton sex, sexes of known races).
 CATEGORIES = {'MJ': ('Men Junior', 'U19M', ('M', 'U19M')), 'WJ': ('Women Junior', 'U19W', ('Ž', 'U19W'))}
 COUNTRY_CODES = dict(
     ALB='AL', AND='AD', AUT='AT', BEL='BE', BIH='BA', BLR='BY',
@@ -39,7 +40,7 @@ COUNTRY_NAMES = dict(
 
 
 def calendar_entries(payload, category='MJ', shared=()):
-    """Collect new AND existing 2027 event IDs, never treating a URL year alone as proof.
+    """Collect new AND existing event IDs of the season, never treating a URL year alone as proof.
 
     Women Junior IDs that the Men Junior calendar also lists get a -wj suffix,
     so one competition with both junior fields gives two records.
@@ -75,12 +76,12 @@ def calendar_entries(payload, category='MJ', shared=()):
                     start, end = uci_dates(event.get('dates', ''))
                 except (TypeError, ValueError):
                     continue
-                if not (start.startswith('2027-') and end.startswith('2027-') and start <= end):
+                if not (start.startswith(f'{YEAR}-') and end.startswith(f'{YEAR}-') and start <= end):
                     continue
                 from datetime import date
                 if (date.fromisoformat(end) - date.fromisoformat(start)).days > 31:
                     continue
-                key = 'uci-2027-' + match.group(1)
+                key = UCI_ID + match.group(1)
                 if category != 'MJ' and key in shared:
                     key += '-' + category.lower()
                 row = {
@@ -100,7 +101,7 @@ def matching_2026_edition(candidate, races):
     sexes = CATEGORIES[candidate.get('category', 'MJ')][2]
     matching = {
         race['id']: race for race in races
-        if (not race['date'].startswith('2027-')
+        if (not in_season(race)
             and race.get('duplicate') in (0, None)
             and race.get('state') != 'merged'
             and race.get('countryCode') == candidate['countryCode']
@@ -149,7 +150,7 @@ def confirmed_uci_detail(body, candidate):
 
 
 def edition_from_uci_calendar(candidate, details, now, linked=None):
-    """Create one complete 2027 entry, using linked 2026 coordinates only when unambiguous."""
+    """Create one complete entry, using the previous edition's coordinates only when unambiguous."""
     klass = details['uciClass']
     label, sex, _ = CATEGORIES[candidate.get('category', 'MJ')]
     original = linked or {}
@@ -164,7 +165,7 @@ def edition_from_uci_calendar(candidate, details, now, linked=None):
         'country': original.get('country') or COUNTRY_NAMES[candidate['countryCode']],
         'sex': sex, 'type': 'Stage race' if klass.startswith('2.') else 'Road race',
         'confirmation': 'U19 confirmed',
-        'status': f'Verified from the 2027 UCI {label} calendar and competition details.',
+        'status': f'Verified from the {YEAR} UCI {label} calendar and competition details.',
         'sourceUrl': candidate['sourceUrl'], 'proofUrl': candidate['sourceUrl'],
         'resultUrl': '', 'bucket': 'confirmed', 'state': 'active',
         'lat': lat, 'lon': lon,
@@ -177,7 +178,7 @@ def edition_from_uci_calendar(candidate, details, now, linked=None):
 
 
 def women_race_known(candidate, races):
-    """A 2027 women's junior race of the same country, overlapping dates and a shared distinctive name word.
+    """A women's junior race of this season of the same country, overlapping dates and a shared distinctive name word.
 
     National calendars added women's UCI races before the WJ calendar was read;
     the WJ calendar must not add them a second time under a UCI ID.
@@ -187,7 +188,7 @@ def women_race_known(candidate, races):
     tokens = distinctive(race_key(country, candidate['name']))
     return any(
         race.get('countryCode') == country and SEX.get(race.get('sex')) == 'U19W'
-        and str(race.get('date', '')).startswith('2027-') and not race.get('duplicate')
+        and in_season(race) and not race.get('duplicate')
         and race['date'] <= candidate['enddate'] and (race.get('enddate') or race['date']) >= candidate['date']
         and tokens & distinctive(race_key(country, race.get('name', '')))
         for race in races)

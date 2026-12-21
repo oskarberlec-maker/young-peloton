@@ -1,4 +1,5 @@
 """V10: weekly rotation for cold sources, parked hosts, actionable review reasons."""
+import pinned_season  # noqa: F401  (first: sets the season)
 import argparse
 import contextlib
 import datetime as dt

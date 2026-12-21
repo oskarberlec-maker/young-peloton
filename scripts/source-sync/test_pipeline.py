@@ -1,3 +1,4 @@
+import pinned_season  # noqa: F401  (first: sets the season)
 import argparse
 import contextlib
 import hashlib

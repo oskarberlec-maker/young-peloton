@@ -1,6 +1,6 @@
 """Read whole national federation calendars for the target season.
 
-Individual source pages belong to one season: the 2027 edition of a race gets
+Individual source pages belong to one season: the next edition of a race gets
 a new federation record that no stored link points to. The national calendar
 lists those records. Each reader turns one calendar into entries with the
 federation's own event ID, name, dates, discipline and categories; `plan`
@@ -11,15 +11,15 @@ Rules, deliberately conservative:
 - A calendar entry matches a known race only by country, sex and the official
   name without edition numbers/years, and only within six weeks of the
   previous edition's anniversary. Several candidates are a review item.
-- An existing 2027 edition gets the calendar dates as independent evidence;
+- An existing edition of the season gets the calendar dates as independent evidence;
   conflicting official dates are held for review by `conflicts.reconcile`.
-- A known 2026 race without a 2027 edition gets one, unless the entry is a UCI
-  class (the UCI calendar reader owns those) or might duplicate another 2027
+- A known earlier race without an edition this season gets one, unless the entry is a UCI
+  class (the UCI calendar reader owns those) or might duplicate another
   race on the same day.
-- A junior road race Young Peloton does not know at all becomes a new 2027
+- A junior road race Young Peloton does not know at all becomes a new
   race only when the calendar class (or, where the class is shared with
   other ages, the name) leaves no doubt that it is a U19 road event, it has
-  a complete date range and it cannot duplicate a 2027 race. Numbered days
+  a complete date range and it cannot duplicate a race of the season. Numbered days
   of one event ("DIA 1", "DIA 2") become one race. Everything else is listed
   in the report for a person.
 
@@ -35,8 +35,8 @@ from pathlib import Path
 from urllib.parse import urlencode, urljoin, urlsplit, parse_qs, parse_qsl
 
 from core import canonical, normalized, validate
+from season import PAST_YEARS, YEAR
 
-YEAR = 2027
 WINDOW_DAYS = 42
 MAX_PAGES_PER_READER = 40
 MAX_DETAILS_PER_READER = 60
@@ -69,9 +69,9 @@ OPEN_FIELD = re.compile(r'\b(?:elite\w*|sub ?23|u ?23|seniors?|senioren|masters?
 JUNIOR_FIELDS = {'junior', 'junior fem'}
 YOUTH_FIELDS = {'cadete', 'cadete fem', 'cadetes', 'cadetes fem'}
 YOUTH_STATUS = ('New youth race: juniors race together with cadets (U17) only; '
-                '2027 dates published in the official national federation calendar.')
+                f'{YEAR} dates published in the official national federation calendar.')
 OPEN_STATUS = ('New open race: juniors race together with riders of other categories, every licensed rider can enter; '
-               '2027 dates published in the official national federation calendar.')
+               f'{YEAR} dates published in the official national federation calendar.')
 TIME_TRIAL_NAME = re.compile(r'\b(?:tijdrijden|tijdrit|crono\w*|kronoeskalada|contrarreloj|contrarellotge|contrarrellotge|cri|'
                              r'chrono|\w*zeitfahren|erlojupeko|bakketempo|lagtempo|temporitt)\b')
 # A stage of a stage race listed as its own day ("… - ETAPA 3", "1. etapp").
@@ -86,7 +86,7 @@ INNER_EDITION = re.compile(r'(^|[,;]\s*|\s[–-]\s*)(?:\d{1,3}\.\s*|(?=[ivxlc]+\
 JUNIOR_WORDS = r'(?:juniors?|juniores|junioren|junior|jun|u19|sub19|mj|wj)'
 # A national championship over several days is not a stage race.
 CHAMPIONSHIP_NAME = re.compile(r'\bcampeonatos? naciona(?:l|is)\b|\bnational tt and road race championships?\b')
-CHAMPIONSHIP_STATUS = ('National championship: 2027 dates of the whole event published in the official national federation calendar; '
+CHAMPIONSHIP_STATUS = (f'National championship: {YEAR} dates of the whole event published in the official national federation calendar; '
                        'the day of the junior race is not published yet.')
 STOPWORDS = {'gran', 'premio', 'grand', 'prix', 'trofeo', 'trofeu', 'trophee', 'coppa', 'memorial', 'circuito',
              'giro', 'vuelta', 'volta', 'tour', 'ronde', 'della', 'delle', 'dell', 'del', 'de', 'la', 'di', 'van',
@@ -200,8 +200,17 @@ def _days(a, b):
 
 
 def _anniversary(date):
-    """Same weekday one year later (races keep their weekend)."""
-    return (dt.date.fromisoformat(date) + dt.timedelta(days=364)).isoformat()
+    """Same weekday in the season being read (races keep their weekend)."""
+    return (dt.date.fromisoformat(date) + dt.timedelta(days=364 * (YEAR - int(date[:4])))).isoformat()
+
+
+def previous_editions(found, date, window):
+    """Known races of the latest earlier season whose anniversary is close: a race may skip a season."""
+    for year in reversed(PAST_YEARS):
+        close = [r for r in found if r['date'].startswith(f'{year}-') and abs(_days(_anniversary(r['date']), date)) <= window]
+        if close:
+            return close
+    return []
 
 
 def _text(fragment):
@@ -632,7 +641,7 @@ class TranscribedPDF:
 
     The transcription (data/<transcription_file>) is used only while the calendar
     page still links the exact PDF that was transcribed; a newer version goes to
-    review. A row may name the 2026 race it continues (`knownAs`) when the PDF
+    review. A row may name the earlier race it continues (`knownAs`) when the PDF
     writes the event's name differently.
     """
     transcription_file = None
@@ -666,8 +675,9 @@ class TranscribedPDF:
 class BelgianCycling(TranscribedPDF):
     """Belgian Cycling: the national calendar (both regions, UCI and interclub races).
 
-    Read from the JSON feed its own calendar page loads (one Google sheet per season).
-    Stage races are listed once per day.
+    Read from the JSON feed its own calendar page loads: a Google sheet with one
+    tab per year. When the known sheet has no rows for the season, the page is
+    asked which sheet it uses now. Stage races are listed once per day.
 
     The feed fills in only once the season's sheet goes live; before that the
     federation publishes the season as a PDF on the calendar page. An empty feed
@@ -680,14 +690,18 @@ class BelgianCycling(TranscribedPDF):
     PAGE = f'https://{host}/disciplines/weg/kalender/'
     discipline, transcription_file = 'WEG', f'belgian-calendar-{YEAR}.json'
     PDF_LINK = re.compile(r'href=["\']([^"\'<>\s]+\.pdf)["\']', re.I)
+    PAGE_SHEET = re.compile(r'<div class="calendar"[^>]*\bdata-discipline="weg"[^>]*\bdata-id="([\w-]{20,80})"')
 
     def __init__(self):
         self.feed_empty, self.season_pdf = False, None
 
+    def feed(self, sheet):
+        return f'https://{self.host}/wp-json/belgiancycling/v1/results?' + urlencode(
+            {'ids': sheet, 'competition_ids': 'all', 'lang': 'nl', 'order': 'ASC',
+             'start': f'{YEAR}-01-01', 'end': f'{YEAR}-12-31'})
+
     def seeds(self):
-        return [f'https://{self.host}/wp-json/belgiancycling/v1/results?' + urlencode(
-            {'ids': self.SHEET, 'competition_ids': 'all', 'lang': 'nl', 'order': 'ASC',
-             'start': f'{YEAR}-01-01', 'end': f'{YEAR}-12-31'})]
+        return [self.feed(self.SHEET)]
 
     def covers(self, url):
         p = urlsplit(url)
@@ -720,12 +734,14 @@ class BelgianCycling(TranscribedPDF):
     def parse(self, body, url):
         if self.covers(url):
             self.season_pdf = self.season_document(body, url)
-            data = self.transcription() if self.season_pdf else None
-            if data and data.get('pdfUrl') == self.season_pdf:
-                # The feed is still empty, but this exact PDF was transcribed by hand.
-                return self.transcribed_entries(data), []
-            return [], []
-        self.feed_empty, self.season_pdf = False, None
+            sheet = self.PAGE_SHEET.search(body)
+            if sheet and sheet.group(1) != self.SHEET:
+                return [], [self.feed(sheet.group(1))]
+            return self.from_document(), []
+        known_sheet = url == self.feed(self.SHEET)
+        self.feed_empty = False
+        if known_sheet:
+            self.season_pdf = None
         rows = json.loads(body)
         if not isinstance(rows, list):
             raise ValueError('Belgian Cycling calendar feed is not a list')
@@ -746,9 +762,14 @@ class BelgianCycling(TranscribedPDF):
                                   sourceUrl=self.PAGE, calendarUrl=url))
         if entries:
             return entries, []
-        # No row for this season: the sheet is not live yet. Look for the season PDF.
+        # No row for this season: the page names the current sheet and the season PDF.
         self.feed_empty = True
-        return [], [self.PAGE]
+        return ([], [self.PAGE]) if known_sheet else (self.from_document(), [])
+
+    def from_document(self):
+        """The feed is still empty, but this exact season PDF was transcribed by hand."""
+        data = self.transcription() if self.season_pdf else None
+        return self.transcribed_entries(data) if data and data.get('pdfUrl') == self.season_pdf else []
 
     @staticmethod
     def new_race_class(entry, sex):
@@ -1693,7 +1714,10 @@ def read_calendars(fetcher, readers=READERS, previous=None):
             entries = reader.finalize(entries)
         unique = {}
         for entry in entries:
-            unique.setdefault(entry['eventId'], entry)
+            if entry['date'].startswith(f'{YEAR}-'):
+                unique.setdefault(entry['eventId'], entry)
+        if entries and not unique:
+            unpublished = True  # the federation still answers with an earlier season (FCI)
         if not unique and not errors and hasattr(reader, 'empty_season'):
             notice = reader.empty_season()
             if notice:
@@ -1866,7 +1890,7 @@ def candidates(index, reader, entry, sex):
 def plan(results, races, now, edition):
     """Turn calendar entries into evidence, new editions, review items and a report.
 
-    `races` are current records (overlay applied, confirmed 2027 included).
+    `races` are current records (overlay applied, this season's included).
     `edition` is confirmations.edition, passed in to keep imports one-way.
     """
     index = index_races(races)
@@ -1903,8 +1927,7 @@ def plan(results, races, now, edition):
                     found = [r for r in found if r.get('bucket', 'confirmed') == 'confirmed']
                 in_window_27 = [r for r in found if r['date'].startswith(f'{YEAR}-')
                                 and abs(_days(r['date'], entry['date'])) <= window]
-                in_window_26 = [r for r in found if r['date'].startswith(f'{YEAR - 1}-')
-                                and abs(_days(_anniversary(r['date']), entry['date'])) <= window]
+                in_window_26 = previous_editions(found, entry['date'], window)
                 linked = {r['id']: r for o in in_window_26 for r in by_source2026.get(o['id'], [])}
                 existing = {r['id']: r for r in in_window_27} | linked
                 same_id = same_event_id(entry, sex, reader.country, races_2027)
@@ -1918,7 +1941,7 @@ def plan(results, races, now, edition):
                 if len(existing) > 1:
                     stats['ambiguous'] += 1
                     out['review'].append({'sourceUrl': entry['sourceUrl'], 'category': 'identity_conflict',
-                                          'reason': f'{reader.name} calendar entry matches several 2027 races',
+                                          'reason': f'{reader.name} calendar entry matches several {YEAR} races',
                                           'raceIds': sorted(existing)})
                     continue
                 if existing:
@@ -1978,7 +2001,7 @@ def plan(results, races, now, edition):
                 elif len(in_window_26) > 1 and one_event(reader.country, in_window_26):
                     in_window_26 = sorted(in_window_26, key=lambda r: (r['date'], r['id']))[:1]
                 if len(in_window_26) > 1:
-                    # Two 2026 races under one name (a renumbered series stage): the
+                    # Two earlier races under one name (a renumbered series stage): the
                     # anniversary within a week decides, when the other is clearly further.
                     gaps = sorted((abs(_days(_anniversary(r['date']), entry['date'])), r['id'], r) for r in in_window_26)
                     if gaps[0][0] <= 7 and gaps[1][0] - gaps[0][0] >= 7:
@@ -1986,7 +2009,7 @@ def plan(results, races, now, edition):
                 if len(in_window_26) > 1:
                     stats['ambiguous'] += 1
                     out['review'].append({'sourceUrl': entry['sourceUrl'], 'category': 'identity_conflict',
-                                          'reason': f'{reader.name} calendar entry matches several known races; no 2027 edition added',
+                                          'reason': f'{reader.name} calendar entry matches several known races; no {YEAR} edition added',
                                           'raceIds': sorted(r['id'] for r in in_window_26), 'entry': review_entry(entry, sex)})
                     continue
                 if entry['uci']:
@@ -1999,7 +2022,7 @@ def plan(results, races, now, edition):
                 if original.get('sex') == COMBINED:
                     if original['id'] in combined_done:
                         continue  # the other junior category of the same combined edition
-                    # The 2027 edition covers the categories the calendar lists now.
+                    # The new edition covers the categories the calendar lists now.
                     unproven = set() if original.get('bucket', 'confirmed') == 'confirmed' else set(entry.get('confirmedOnly', ()))
                     both = {'U19M', 'U19W'} <= entry['sexes'] - unproven
                     if both:
@@ -2016,14 +2039,14 @@ def plan(results, races, now, edition):
                 if twins:
                     stats['ambiguous'] += 1
                     out['review'].append({'sourceUrl': entry['sourceUrl'], 'category': 'identity_conflict',
-                                          'reason': f'{reader.name} calendar entry may duplicate an existing 2027 race; no edition added',
+                                          'reason': f'{reader.name} calendar entry may duplicate an existing {YEAR} race; no edition added',
                                           'raceIds': sorted(r['id'] for r in twins), 'entry': review_entry(entry, sex)})
                     continue
                 new = edition(original, fields, entry['sourceUrl'], now)
                 new.update(name=entry['name'],
                            officialEventId=f'{reader.country}-{id_prefix(reader)}-{entry["eventId"]}',
                            sourceLinks=sorted({entry['sourceUrl'], entry['calendarUrl']}),
-                           status='2027 dates published in the official national federation calendar.')
+                           status=f'{YEAR} dates published in the official national federation calendar.')
                 if championship_days(entry['name'], fields):
                     new.update(type='Road race', status=CHAMPIONSHIP_STATUS)
                 if entry.get('currentPlace') and moved(original.get('place'), entry['place']):
@@ -2080,7 +2103,7 @@ def moved(before, now):
 
 
 def same_event_id(entry, sex, country, races_2027):
-    """The one 2027 race already published under this calendar event number, if any.
+    """The one race of this season already published under this calendar event number, if any.
 
     Regional Spanish calendars share the RFEC numbers, so the number is compared
     within the country, for the same junior category and a date within a week.
@@ -2098,7 +2121,7 @@ def review_entry(entry, sex):
 
 
 def edition_2027(race, races_2027):
-    """The 2027 edition of a 2026 race that Young Peloton already lists, if any.
+    """This season's edition of last season's race that Young Peloton already lists, if any.
 
     Linked by source2026Id, or the same country and junior category, a date within
     WINDOW_DAYS of the anniversary and a shared distinctive name word.
@@ -2120,7 +2143,7 @@ def edition_2027(race, races_2027):
 
 
 def fill_places(confirmed, places, now, history):
-    """A 2027 race added while its place was still open gets the place once the calendar gives it. Returns the IDs changed."""
+    """A race added while its place was still open gets the place once the calendar gives it. Returns the IDs changed."""
     changed = []
     for item in places:
         race = confirmed.get(item['raceId'])
@@ -2135,7 +2158,7 @@ def fill_places(confirmed, places, now, history):
 
 
 def tidy_new_races(confirmed, now, history):
-    """Correct 2027 races that calendars added before the current name rules.
+    """Correct this season's races that calendars added before the current name rules.
 
     Only records created from a national calendar as new races are touched: a
     corrected type, or removal of an open race that is not a race at all
@@ -2162,12 +2185,12 @@ def tidy_new_races(confirmed, now, history):
 
 
 def new_races(reader, unknown, races_2027, now, edition, stats, out):
-    """New 2027 races from calendar entries that match no known race at all.
+    """New races from calendar entries that match no known race at all.
 
     `unknown` holds (entry, sex, report label) triples. Numbered days of one
     event on consecutive days ("… DIA 1", "… DIA 2") become one race. A race is
-    added only with a U19 class or name, a complete date range and no 2027
-    race of the same country and sex that it could duplicate.
+    added only with a U19 class or name, a complete date range and no other
+    race of this season of the same country and sex that it could duplicate.
     """
     def report(items, reason):
         stats['unmatched'] += len(items)
@@ -2235,7 +2258,7 @@ def new_races(reader, unknown, races_2027, now, edition, stats, out):
         if twins:
             stats['ambiguous'] += 1
             out['review'].append({'sourceUrl': first['sourceUrl'], 'category': 'identity_conflict',
-                                  'reason': f'{reader.name} calendar race may duplicate an existing 2027 race; not added',
+                                  'reason': f'{reader.name} calendar race may duplicate an existing {YEAR} race; not added',
                                   'raceIds': sorted(r['id'] for r in twins), 'entry': review_entry(first, sex)})
             continue
         kind = race_kind(name, fields, numbered)
@@ -2250,7 +2273,7 @@ def new_races(reader, unknown, races_2027, now, edition, stats, out):
                    sourceLinks=sorted({entry['sourceUrl'] for entry, _, _ in items} | {first['calendarUrl']}),
                    status=YOUTH_STATUS if youth_race else OPEN_STATUS if open_race else
                    CHAMPIONSHIP_STATUS if championship_days(name, fields) else
-                   'New race: 2027 dates published in the official national federation calendar.')
+                   f'New race: {YEAR} dates published in the official national federation calendar.')
         if open_race:
             new['openRace'] = 1
         elif youth_race:

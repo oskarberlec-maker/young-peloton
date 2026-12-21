@@ -5,14 +5,15 @@ import re
 from urllib.parse import urljoin, urlsplit, urlencode
 from core import normalized, canonical
 from ffc_categories import junior_code
+from season import YEAR
 
 FFC = 'https://competitions.ffc.fr'
 
 
 def calendar_seeds():
     # The public FFC form supports at most 14 days; 365 silently becomes one day.
-    day = dt.date(2027, 1, 1)
-    while day.year == 2027:
+    day = dt.date(YEAR, 1, 1)
+    while day.year == YEAR:
         yield FFC + '/calendrier/?' + urlencode({'discipline': '1', 'debut': day.strftime('%d/%m/%Y'), 'nbjours': 14})
         day += dt.timedelta(days=14)
 
@@ -72,7 +73,7 @@ def ffc_calendar_empty(page, url):
 
 
 def calendar_links(page, source_url, known_names):
-    """Follow explicit 2027 road entries; the detail must independently confirm."""
+    """Follow explicit road entries of the season; the detail must independently confirm."""
     if urlsplit(source_url).hostname != 'competitions.ffc.fr':
         return []
     result = []
@@ -81,13 +82,13 @@ def calendar_links(page, source_url, known_names):
             continue
         # URL season can say 2027 even for a cyclocross race in November 2026.
         dates = re.findall(r'\b\d{2}/\d{2}/(\d{4})\b', event.get('dates', ''))
-        if not dates or set(dates) != {'2027'}:
+        if not dates or set(dates) != {str(YEAR)}:
             continue
         try:
             url = canonical(urljoin(source_url, event['url']))
         except ValueError:
             continue
-        if urlsplit(url).hostname != 'competitions.ffc.fr' or not re.fullmatch(r'/calendrier/competition/2027/[A-Za-z0-9-]+/[^/]+/?', urlsplit(url).path):
+        if urlsplit(url).hostname != 'competitions.ffc.fr' or not re.fullmatch(rf'/calendrier/competition/{YEAR}/[A-Za-z0-9-]+/[^/]+/?', urlsplit(url).path):
             continue
         for race in known_names.get(normalized(event.get('name', '')), []):
             if race.get('countryCode') == 'FR' and not race.get('duplicate') and race.get('state') != 'merged':
@@ -126,7 +127,7 @@ def federation_category(page, race, url):
 
 def has_2027_dates(page):
     """A year in navigation/copyright is not race date evidence."""
-    return has_year_dates(page, 2027)
+    return has_year_dates(page, YEAR)
 
 
 # Headings of lists of *other* events under a race page (tedbirvar.az "Digər tədbirlər").
@@ -168,8 +169,8 @@ def calendar_date_evidence(page, source_url):
         if normalized(event.get('discipline', '')) != 'route':
             continue
         text = event.get('dates', '')
-        one = re.fullmatch(r'Le (\d{2}/\d{2}/2027)', text)
-        span = re.fullmatch(r'Du (\d{2}/\d{2}/2027) au (\d{2}/\d{2}/2027)', text)
+        one = re.fullmatch(rf'Le (\d{{2}}/\d{{2}}/{YEAR})', text)
+        span = re.fullmatch(rf'Du (\d{{2}}/\d{{2}}/{YEAR}) au (\d{{2}}/\d{{2}}/{YEAR})', text)
         if not one and not span:
             continue
         try:

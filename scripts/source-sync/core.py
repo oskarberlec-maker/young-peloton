@@ -7,6 +7,8 @@ import unicodedata
 from html.parser import HTMLParser
 from urllib.parse import urlsplit, parse_qs, urlunsplit, quote
 
+from season import UCI_ID
+
 FIELDS = {'date', 'enddate', 'name', 'place', 'type', 'state', 'liveLevel', 'uciClass'}
 LEVELS = {'uci', 'national', 'regional'}
 
@@ -236,8 +238,8 @@ def read_uci(page, race, url):
     if not details:
         return None
     # A competition may include several categories/days; never apply its envelope
-    # to an individual national-championship race or stage in the 2026 archive.
-    if not race['id'].startswith('uci-2027-'):
+    # to an individual national-championship race or stage in the archive.
+    if not race['id'].startswith(UCI_ID):
         return None
     klass = details.get('competitionClass', '').split(' - ')[0]
     if klass in CHAMPIONSHIP_CLASSES:

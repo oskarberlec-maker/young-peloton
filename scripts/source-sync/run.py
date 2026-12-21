@@ -21,6 +21,8 @@ from transport import Fetcher, DeferredSource, moved_resource, gone_redirect
 from discovery import edition_links
 from federation_calendar import year_date_strings, calendar_seeds, FFCCalendar, calendar_links, has_2027_dates, has_year_dates, calendar_date_evidence, ffc_calendar_empty
 from pdf_evidence import pdf_evidence
+from season import (YEAR, PAST_YEARS, CONFIRMED, UCI_ID, UCI_DETAIL, YEAR_PATTERN, in_season, published_editions,
+                    latest_editions, carried_state)
 from conflicts import reconcile
 from ffc_discovery import event_id as ffc_event_id, calendar_entries as ffc_entries, detail as ffc_detail, non_junior_detail
 from confirmations import edition as new_edition
@@ -46,6 +48,7 @@ def load_races():
     folder = ROOT / 'public/data/2026'
     manifest = read_json(folder / 'manifest.json', {})
     races = [dict(zip(manifest['fields'], row)) for part in manifest['parts'] for row in read_json(folder / part, [])]
+    # The UCI calendar bundled with the website covers its first season only.
     text = (ROOT / 'src/lib/uci-2027.ts').read_text()
     races += json.loads(text.split('= ', 1)[1].rsplit(';', 1)[0])
     if len({r['id'] for r in races}) != len(races):
@@ -66,23 +69,24 @@ def run(args):
     now = dt.datetime.now(dt.timezone.utc).isoformat().replace('+00:00', 'Z')
     out = Path(args.output)
     out.mkdir(parents=True, exist_ok=True)
-    previous = read_json(out / 'state.json', {'sources': {}})
+    previous = carried_state(read_json(out / 'state.json', {'sources': {}}))
     old_overlay = read_json(out / 'overrides.json', {'schemaVersion': 1, 'races': {}})
     overlay = json.loads(json.dumps(old_overlay))
     history = read_json(out / 'history.json', {'changes': []})
     previous_review = read_json(out / 'report.json', {}).get('review', [])
     races = load_races()
-    confirmed = overlay.setdefault('confirmed2027', {})
-    races += [r for rid, r in confirmed.items() if rid not in {x['id'] for x in races}]
+    confirmed = overlay.setdefault(CONFIRMED, {})
+    bundled_ids = {r['id'] for r in races}
+    races = latest_editions(races + [r for r in published_editions(overlay) if r['id'] not in bundled_ids], identity)
     by_id = {r['id']: {**r, **overlay['races'].get(r['id'], {}).get('fields', {})} for r in races}
     known_2027 = {}
     by_identity, by_official_id = {}, {}
     for race in by_id.values():
         if not race.get('duplicate') and race.get('state') != 'merged':
             by_identity.setdefault(identity(race), []).append(race)
-        if race.get('officialEventId'):
+        if race.get('officialEventId') and in_season(race):  # federations number events per season
             by_official_id.setdefault(race['officialEventId'], []).append(race)
-        if race['date'].startswith('2027-'):
+        if in_season(race):
             known_2027.setdefault(identity(race), []).append(race)
     registry = {}
     invalid = []
@@ -131,7 +135,7 @@ def run(args):
         'excelRows':28975,'excelUniquePairs':imported_pairs,'excelRaceIds':len(imported_excel),
         'excelUnmappedRaceIds':len(unmapped_excel_ids)}),flush=True)
     # Query the federation's documented date filters instead of guessing edition URLs.
-    # These 27 small windows cover the complete 2027 road calendar.
+    # These 27 small windows cover the complete road calendar of the season.
     federation_seeds = list(calendar_seeds()) if not args.fixtures and any(r.get('countryCode') == 'FR' for r in races) else []
     for url in federation_seeds:
         registry.setdefault(url, {'races': set(), 'primary': set(), 'secondary': set()})
@@ -161,15 +165,15 @@ def run(args):
         except (ValueError, KeyError, TypeError):
             continue
     # Result lists, documents, timing/social pages and past-season event records
-    # can never confirm a 2027 date; their next editions come from national calendars.
+    # can never confirm a date of this season; their next editions come from national calendars.
     seeds = set(federation_seeds) | {'https://swecyclingonline.se/'}
     gone_sources = dict(previous.get('goneSources', {}))
     race_dates = {rid: race['date'] for rid, race in by_id.items()}
     cleanup = prune(registry, previous.get('sources', {}), race_dates, discovery_registry, seeds, gone_sources)
     print(json.dumps({'sourceCleanup': {k: v for k, v in cleanup.items() if k != 'samples'}}), flush=True)
-    priority = [u for u in registry if re.search(r'(?<!\d)2027(?!\d)', u) or any(by_id.get(i, {}).get('date', '').startswith('2027-') for i in registry[u]['races'])]
-    # Sources that can affect 2027 data run daily. Sources whose last full read
-    # found no 2027 evidence rotate weekly; hosts denying access for several
+    priority = [u for u in registry if YEAR_PATTERN.search(u) or any(in_season(by_id.get(i, {})) for i in registry[u]['races'])]
+    # Sources that can affect this season run daily. Sources whose last full read
+    # found no evidence for it rotate weekly; hosts denying access for several
     # consecutive days are parked and probed weekly. --full disables both.
     today = dt.date.fromisoformat(now[:10])
     tiered = not args.fixtures and not getattr(args, 'full', False)
@@ -216,7 +220,7 @@ def run(args):
     fetcher.cooldowns = {host: until for host, until in previous.get('hostCooldowns', {}).items()
                          if isinstance(until, (int, float)) and until > time.time()}
     # Dropped sources leave the state too, so it only describes monitored links.
-    state = {'schemaVersion': 1, 'sources': {u: rec for u, rec in previous.get('sources', {}).items() if u in registry},
+    state = {'schemaVersion': 1, 'season': YEAR, 'sources': {u: rec for u, rec in previous.get('sources', {}).items() if u in registry},
              'discoveredSources': dict(discovery_registry)}
     proposed = []
     new_editions = []
@@ -235,9 +239,9 @@ def run(args):
     def interpret_observation(rid, observed, url):
         race = by_id[rid]
         fields = observed['fields']
-        targets = [race] if race['date'].startswith('2027') else known_2027.get(identity(race), [])
+        targets = [race] if in_season(race) else known_2027.get(identity(race), [])
         if len(targets) > 1:
-            raise ValueError('Ambiguous existing 2027 identity')
+            raise ValueError(f'Ambiguous existing {YEAR} identity')
         if targets:
             target = targets[0]
             changes = []
@@ -246,7 +250,7 @@ def run(args):
                                 'adapter': observed['adapter'], 'previousFields': {k: target[k] for k in fields}})
             return changes, {**observed, 'targetRaceId': target['id']}
         if race.get('bucket', 'confirmed') != 'confirmed':
-            raise ValueError('2027 date found but U19 eligibility needs confirmation')
+            raise ValueError(f'{YEAR} date found but U19 eligibility needs confirmation')
         return [{'newEdition': edition(race, fields, url, now), 'sourceUrl': url, 'adapter': observed['adapter']}], observed
 
     uci_responses = {}
@@ -267,7 +271,7 @@ def run(args):
                     prev.get("readerVersion") == 9 and not ffc_event_id(url)
                 )
                 result = fetcher.get(url, prev if compatible else {})
-            if url.startswith('https://www.uci.org/competition-details/2027/ROA/'):
+            if url.startswith(UCI_DETAIL):
                 uci_responses[url] = dict(result)
             if result.get('notModified'):
                 # 304 means the previous successful representation is still current,
@@ -324,7 +328,7 @@ def run(args):
                     evidence = pdf_evidence(body)
                 except ValueError as error:
                     evidence = {'has2027': False, 'snippets': [], 'publication': 'manual-review-only', 'error': str(error)}
-                # PDFs never publish; only those mentioning 2027 are worth a reviewer's time.
+                # PDFs never publish; only those mentioning the season are worth a reviewer's time.
                 reasons = ['pdf_2027_review'] if evidence['has2027'] else []
                 record.pop('hadTargetEvidence', None)
                 record.update(result, readerVersion=READER_VERSION, hash=raw_hash, rawHash=raw_hash,
@@ -341,7 +345,7 @@ def run(args):
             if not unread_redirect:
                 # Shared calendar URLs cannot safely identify individual subraces
                 # unless the reader itself verifies a stable ID.
-                # Result and eligibility links may also publish structured 2027
+                # Result and eligibility links may also publish structured new
                 # editions. Only process secondary URLs with explicit Schema.org
                 # data; broad result lists and plain-text year mentions do not qualify.
                 secondary = (registry[url]['secondary'] - registry[url]['primary']) if (page is not None and has_2027_dates(page) and
@@ -378,11 +382,11 @@ def run(args):
             record['calendarDateEvidence'] = calendar_date_evidence(page, read_url) if page is not None else {}
             record['discoveryCandidates'] = [list(item) for item in dict.fromkeys(candidates)][:500]
             for missing_id in sorted(set(prev.get('observations', {})) - set(observations)):
-                parse_errors.append({'raceId': missing_id, 'reason': 'Previously supported 2027 evidence is no longer present'})
+                parse_errors.append({'raceId': missing_id, 'reason': f'Previously supported {YEAR} evidence is no longer present'})
             target_year = bool(page is not None and has_2027_dates(page))
-            record['dates2027'] = year_date_strings(page, 2027) if target_year else []
+            record['dates2027'] = year_date_strings(page, YEAR) if target_year else []
             had_target_evidence = had_2027_evidence(prev)
-            historical = bool(page is not None and (re.search(r'(?<!\d)2026(?!\d)', url) or has_year_dates(page, 2026))
+            historical = bool(page is not None and any(re.search(rf'(?<!\d){year}(?!\d)', url) or has_year_dates(page, year) for year in PAST_YEARS)
                               and not target_year and not supported and not had_target_evidence)
             changed = bool(prev.get('hash') and prev['hash'] != page_hash)
             if historical:
@@ -395,12 +399,12 @@ def run(args):
             if calendar_read:
                 changed = False
             # Reasons are recomputed from this read; nothing stays flagged merely
-            # because it was flagged before. A changed page without 2027 evidence
-            # is not a review item. Lost validated 2027 evidence always is.
+            # because it was flagged before. A changed page without evidence for this
+            # season is not a review item. Lost validated evidence always is.
             reasons = [] if calendar_read else review_reasons(
                 target_year=target_year, supported=bool(supported), parse_errors=bool(parse_errors),
                 redirected=unread_redirect, had_2027=had_target_evidence, gone=gone)
-            linked_2027 = [by_id[rid] for rid in registry[url]['races'] if by_id.get(rid, {}).get('date', '').startswith('2027-')]
+            linked_2027 = [by_id[rid] for rid in registry[url]['races'] if in_season(by_id.get(rid, {}))]
             known_edition = bool(linked_2027)
             if record.get('ffcNonJunior') and linked_2027 and not any(
                     _canonical_or_none(race.get(key)) == url for race in linked_2027 for key in ('sourceUrl', 'updateSourceUrl')):
@@ -416,7 +420,7 @@ def run(args):
                 record.pop(key, None)
             return url, record, updates, review_issue(url, reasons, parse_errors), candidates
         except Exception as e:
-            if url.startswith('https://www.uci.org/competition-details/2027/ROA/'):
+            if url.startswith(UCI_DETAIL):
                 uci_responses[url] = e
             # A fetch failure is never an event cancellation or a deletion.
             record.pop('goneRedirect', None)
@@ -480,7 +484,7 @@ def run(args):
             collect(pool.map(check, children + sorted(promoted - set(children))))
 
     # Sources gone on several consecutive checks leave monitoring from the next
-    # run; prune() keeps those that can still matter for 2027 (they stay in review).
+    # run; prune() keeps those that can still matter for this season (they stay in review).
     for url, rec in state['sources'].items():
         if rec.get('lastAttemptAt') == now and rec.get('goneDays', 0) >= GONE_AFTER_DAYS and url not in gone_sources:
             gone_sources[url] = {'since': rec.get('failingSince'),
@@ -507,7 +511,7 @@ def run(args):
     source_issues = {item['sourceUrl']: item for item in review if item.get('reasons')}
     published_by_url = {}
     for race in by_id.values():
-        if race['date'].startswith('2027-'):
+        if in_season(race):
             for key in ('sourceUrl', 'updateSourceUrl'):
                 link = _canonical_or_none(race.get(key))
                 if link and race['id'] not in published_by_url.setdefault(link, []):
@@ -526,14 +530,14 @@ def run(args):
             # Missing detail is not conflicting identity or proof of eligibility.
             item = {'sourceUrl': url, 'reason': 'FFC calendar entry awaits unambiguous U19 road detail verification',
                     'category': 'eligibility_unverified' if rec else 'detail_unavailable'}
-            # A page that already backs a published 2027 race needs a different decision:
+            # A page that already backs a published race needs a different decision:
             # keep or withdraw that race, not "add it".
             published = published_by_url.get(url)
             if published:
-                item['reason'] = ('Published 2027 race: today the FFC detail page does not unambiguously confirm '
+                item['reason'] = (f'Published {YEAR} race: today the FFC detail page does not unambiguously confirm '
                                   'a U19 road field (mixed or changed categories); check whether to keep it')
                 item['raceIds'] = published
-            # "2027 dates but no reader" says the same thing less precisely: merge it.
+            # "Dates but no reader" says the same thing less precisely: merge it.
             own = source_issues.get(url)
             if own is not None and own.get('category') == 'needs_reader_2027':
                 review.remove(own)
@@ -553,7 +557,7 @@ def run(args):
         if any(identity(r) != identity(details) for r in stable):
             review.append({'sourceUrl': url, 'reason': 'Conflicting FFC stable event identity'})
             continue
-        existing = [r for r in matches if r['date'].startswith('2027-')]
+        existing = [r for r in matches if in_season(r)]
         fields = {k: details[k] for k in ('date', 'enddate')}
         if len(existing) > 1:
             review.append({'sourceUrl': url, 'reason': 'Ambiguous existing FFC race identity'})
@@ -580,7 +584,7 @@ def run(args):
             current_sources[url]['supportedRecords'] = max(1, current_sources[url].get('supportedRecords', 0))
             counts['duplicatesSkipped'] += 1
             continue
-        originals = [r for r in matches if not r['date'].startswith('2027-')]
+        originals = [r for r in matches if not in_season(r)]
         if len(originals) > 1:
             review.append({'sourceUrl': url, 'reason': 'Ambiguous known FFC race identity'})
             continue
@@ -605,7 +609,7 @@ def run(args):
                 detail_key = 'uciDetail' if category == 'MJ' else 'uciDetail' + category
                 for candidate in candidates:
                     rid = candidate['id']
-                    base = re.match(r'uci-2027-\d+', rid).group(0)
+                    base = re.match(UCI_ID + r'\d+', rid).group(0)
                     members = [race for known, race in by_id.items() if base not in by_id and known.startswith(base + '-')]
                     if members:
                         # A championship already entered per junior category (e.g. uci-2027-81391-mj).
@@ -656,7 +660,7 @@ def run(args):
                             # Exact UCI competition ID resolves the edition even if its name
                             # changed; do not silently rewrite a whole event from a calendar.
                             race = by_id[rid]
-                            if not race['date'].startswith('2027-'):
+                            if not in_season(race):
                                 review.append({'sourceUrl': candidate['sourceUrl'], 'reason': 'Existing UCI ID belongs to a different year'})
                                 continue
                             fields = {'date': detail['date'], 'enddate': detail['enddate']}
@@ -690,7 +694,7 @@ def run(args):
             if rec and rec.get('lastCheckedAt') == now:
                 rec.update(needsReview=False, reviewReasons=[], supportedRecords=max(1, rec.get('supportedRecords', 0)))
 
-    # Whole national calendars: the 2027 records that no stored link points to.
+    # Whole national calendars: the records of this season that no stored link points to.
     national_unmatched, national_places = [], []
     national_events = {}
     state['nationalCalendars'] = previous.get('nationalCalendars', {})
@@ -740,7 +744,7 @@ def run(args):
         for url, record in state['sources'].items()
         if record.get('status') == 'ok' and record.get('lastCheckedAt') == now and record.get('supportedRecords', 0)
         for rid, observed in record.get('observations', {}).items()
-        if observed.get('targetRaceId', rid) in by_id and by_id[observed.get('targetRaceId', rid)]['date'].startswith('2027-')
+        if observed.get('targetRaceId', rid) in by_id and in_season(by_id[observed.get('targetRaceId', rid)])
     ]
     # A federation calendar and its detail are independent current observations.
     # Preserve the existing edition when those two official surfaces disagree.
@@ -761,19 +765,19 @@ def run(args):
     review.extend(conflicts)
     counts['dateConflicts'] = len(conflicts)
 
-    existing_identities = {identity(r) for r in races if r['date'].startswith('2027')}
+    existing_identities = {identity(r) for r in races if in_season(r)}
     added = 0
     added_ids = set()
     # Prefer official UCI competition IDs when both a federation page and
-    # the UCI calendar identify the same 2027 edition.
-    for item in sorted(new_editions, key=lambda x: (not x['newEdition']['id'].startswith('uci-2027-'), x['newEdition']['id'])):
+    # the UCI calendar identify the same edition.
+    for item in sorted(new_editions, key=lambda x: (not x['newEdition']['id'].startswith(UCI_ID), x['newEdition']['id'])):
         race = item['newEdition']
         if identity(race) in existing_identities:
             continue
         # Ambiguous archive identities need review instead of merging distinct races.
-        originals = {r['id'] for r in races if not r['date'].startswith('2027') and identity(r) == identity(race) and not r.get('duplicate') and r.get('state') != 'merged'}
-        if len(originals) > 1 and not race['id'].startswith('uci-2027-'):
-            review.append({'sourceUrl': item['sourceUrl'], 'reason': 'Ambiguous known race identity; 2027 edition not added'})
+        originals = {r['id'] for r in races if not in_season(r) and identity(r) == identity(race) and not r.get('duplicate') and r.get('state') != 'merged'}
+        if len(originals) > 1 and not race['id'].startswith(UCI_ID):
+            review.append({'sourceUrl': item['sourceUrl'], 'reason': f'Ambiguous known race identity; {YEAR} edition not added'})
             continue
         confirmed[race['id']] = race
         existing_identities.add(identity(race))
@@ -860,15 +864,15 @@ def run(args):
                 rec.update(needsReview=False, reviewReasons=[], nationalCalendar=reader_name, nationalCalendarAt=now)
     review = [item for item in review if item not in covered_review]
     counts['coveredByNationalCalendar'] = len(covered_review)
-    # An organiser page whose 2026 races all already have a 2027 edition from an
+    # An organiser page whose earlier races all already have a new edition from an
     # official calendar adds nothing a reader could verify: the edition is listed.
-    races_2027 = [r for r in by_id.values() if str(r.get('date', '')).startswith('2027-')] + list(confirmed.values())
+    races_2027 = [r for r in by_id.values() if in_season(r)] + list(confirmed.values())
     covered_by_edition = []
     for item in review:
         if item['category'] != 'needs_reader_2027':
             continue
         linked = sorted(rid for rid in registry.get(item['sourceUrl'], {}).get('races', ())
-                        if str(by_id.get(rid, {}).get('date', '')).startswith('2026-'))
+                        if str(by_id.get(rid, {}).get('date', '')).startswith(f'{YEAR - 1}-'))
         editions = [edition_2027(by_id[rid], races_2027) for rid in linked]
         if linked and all(editions):
             covered_by_edition.append(item)
@@ -961,7 +965,7 @@ def run(args):
     state['hostCooldowns'] = {host: until for host, until in fetcher.cooldowns.items() if until > time.time()}
     finished = dt.datetime.now(dt.timezone.utc).isoformat().replace('+00:00', 'Z')
     # Keep history complete in the data branch (Git also preserves prior snapshots).
-    status = {'schemaVersion': 1, 'lastRunAt': finished, 'startedAt': now, 'readerVersion': READER_VERSION, 'complete': counts['attempted'] + len(skipped) == len(registry), 'mode': 'fixture' if fixtures else 'live', **counts, 'invalidSourceCount': len(invalid), 'review': review, 'movedSourcesList': moved_sources,'supportedAdapters': ['UCI 2027 competition details', 'FFC event records', 'FCI event records', 'Schema.org Event with exact name and season', 'National calendars: ' + ', '.join(reader.name for reader in NATIONAL_READERS)], 'targetYear': 2027, 'updateScope': 'verified 2027 dates of known or uniquely identified new UCI/FFC U19 road races, 2027 editions of known U19 road races listed in national federation calendars, and new U19 road races those calendars list with a junior class', 'note': 'All monitored source URLs are accounted for: checked, waiting for their weekly recheck (no 2027 information found), or on a parked host. Result lists, documents, timing and social media pages and past-season event records are not monitored; 2027 editions are read from national federation calendars instead. Transient failures receive bounded retries; repeated access denials defer the remaining host sources without bypassing restrictions, and hosts blocked for several consecutive days are parked and probed weekly. Explicit same-site 2027 links are checked with the same identity and date rules. Conflicting dates are retained for review. 2026 archives are preserved.'}
+    status = {'schemaVersion': 1, 'lastRunAt': finished, 'startedAt': now, 'readerVersion': READER_VERSION, 'complete': counts['attempted'] + len(skipped) == len(registry), 'mode': 'fixture' if fixtures else 'live', **counts, 'invalidSourceCount': len(invalid), 'review': review, 'movedSourcesList': moved_sources,'supportedAdapters': [f'UCI {YEAR} competition details', 'FFC event records', 'FCI event records', 'Schema.org Event with exact name and season', 'National calendars: ' + ', '.join(reader.name for reader in NATIONAL_READERS)], 'targetYear': YEAR, 'updateScope': f'verified {YEAR} dates of known or uniquely identified new UCI/FFC U19 road races, {YEAR} editions of known U19 road races listed in national federation calendars, and new U19 road races those calendars list with a junior class', 'note': f'All monitored source URLs are accounted for: checked, waiting for their weekly recheck (no {YEAR} information found), or on a parked host. Result lists, documents, timing and social media pages and past-season event records are not monitored; {YEAR} editions are read from national federation calendars instead. Transient failures receive bounded retries; repeated access denials defer the remaining host sources without bypassing restrictions, and hosts blocked for several consecutive days are parked and probed weekly. Explicit same-site {YEAR} links are checked with the same identity and date rules. Conflicting dates are retained for review. 2026 archives are preserved.'}
     overlay['updatedAt'] = now
     report = {**status, 'nationalCalendarUnmatched': national_unmatched[:400], 'sourceCleanupSamples': cleanup['samples']}
     for name, data in [('state', state), ('overrides', overlay), ('history', history), ('status', {k:v for k,v in status.items() if k != 'review'}), ('report', report)]:
