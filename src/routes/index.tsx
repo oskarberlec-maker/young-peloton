@@ -8,7 +8,7 @@ import { MultiRaceFilter } from '@/components/MultiRaceFilter';
 import { SiteHeader, type CalendarView } from '@/components/SiteHeader';
 import { getRaceLevel, LEVEL_OPTIONS, type RaceLevel } from '@/lib/race-level';
 import { categoryIncludes, englishCategory, englishRaceType, englishConfirmation, englishRaceNote } from '@/lib/u19-english';
-import { bundled2027, countryLabel, loadU19Races, niceDate, visibleRace, type RaceManifest, type U19Race } from '@/lib/u19-data';
+import { bundledSeason, countryLabel, loadU19Races, niceDate, visibleRace, type RaceManifest, type U19Race } from '@/lib/u19-data';
 import { raceCategory, raceConfirmation, raceLevelText, raceNote, racePlace, raceType, tr } from '@/lib/translate';
 import { displayRaceName } from '@/lib/race-name';
 import { DATE_LABEL, ELIGIBILITY_LABEL, OPEN_LABEL, YOUTH_LABEL, dateStatus, eligibilityStatus, isOpenRace, isYouthRace } from '@/lib/race-status';
@@ -20,10 +20,11 @@ import { downloadIcs } from '@/lib/race-calendar';
 import { ENTRY_OPTIONS, entryLabel, getRaceEntry, matchesEntry } from '@/lib/race-entry';
 import { raceDetailUrl, safeCalendarReturn } from '@/lib/race-navigation';
 import { langFromSearch, langLinks, langSearch, useLang, type Lang, type Translations } from '@/lib/i18n';
+import { ARCHIVE_SEASON, FIRST_SEASON, forSeason, openingSeason, seasonEnded, seasonOf, seasons } from '@/lib/season';
 import { SITE_URL } from '@/lib/site';
 
 /* ------------------------------------------------------------------ */
-/* Page copy (all interface languages)                                 */
+/* Page copy (all interface languages); {season} is filled by forSeason  */
 /* ------------------------------------------------------------------ */
 
 type Copy = {
@@ -33,7 +34,7 @@ type Copy = {
   statRecords: string; statDistinct: string; statCountries: string;
   couldNotLoad: string; retry: string; loadingSeason: string; loadingParts: (done: number, total: number) => string;
   graphicLabel: string; graphicTypes: string; graphicSeason: string;
-  season: string; archive2026: string; upcoming2027: string; known2027: string;
+  season: string; archive: string; current: string; known: string;
   backToRace: string; showingLinked: string; linkMissing: string; showAll: string;
   planning: string; headingList: string; headingMonth: string; headingMap: string;
   viewList: string; viewMonth: string; viewMap: string; viewsLabel: string;
@@ -49,24 +50,24 @@ type Copy = {
   upcomingOnly: string; savedRaces: (n: number) => string; showArchived: (n: number) => string; reset: string;
   showing: (a: number, b: number, total: string) => string; perPage: string;
   categoryUnconfirmed: string; dateUnconfirmed: string; saveRace: string; removeRace: string; savedOnDevice: string; saveOnDevice: string;
-  note2027: string; noResults: string; previous: string; next: string; pageOf: (p: number, n: number) => string;
+  note: string; noResults: string; previous: string; next: string; pageOf: (p: number, n: number) => string;
   notesTitle: string;
-  notes: (m: RaceManifest, year: number) => string;
+  notes: (m: RaceManifest, year: number, ended: boolean) => string;
   scansLink: string; scansText: string; pagesLabel: string; footerNavLabel: string;
   footer: (year: number) => string; footerSaved: string; footerAbout: string; footerScans: string; footerReport: string;
 };
 
 const COPY: Translations<Copy> = {
   en: {
-    metaTitle: 'Young Peloton — European U19 Race Calendar 2027',
-    metaDescription: 'European junior (U19) road cycling races in 2027: dates, official sources, U19 and date confirmation labels, and an interactive map. The 2026 season archive is included.',
-    graphicLabel: 'YP / Race calendar', graphicTypes: 'Road · TT · Stage', graphicSeason: 'Season 2027',
+    metaTitle: 'Young Peloton — European U19 Race Calendar {season}',
+    metaDescription: 'European junior (U19) road cycling races in {season}: dates, official sources, U19 and date confirmation labels, and an interactive map. The archive of past seasons is included.',
+    graphicLabel: 'YP / Race calendar', graphicTypes: 'Road · TT · Stage', graphicSeason: 'Season {season}',
     ogTitle: 'Young Peloton — European U19 Race Calendar',
     eyebrow: 'The junior race index · Europe', heroA: 'Find your next', heroB: 'U19 cycling race', heroText: 'Search European junior cycling events by country, date and race type. Compare verified race information and plan your season in one place.',
     explore: 'Explore races', map: 'All races map', savedDevice: 'Saved races on this device', heroNote: 'Race information is sourced from event listings. Always confirm entry details with the organiser.',
     statRecords: 'European source records', statDistinct: 'Distinct listed entries', statCountries: 'Countries / regions',
     couldNotLoad: 'Could not load races.', retry: 'Retry', loadingSeason: 'Loading season…', loadingParts: (d, t) => `Loading races ${d} of ${t}…`,
-    season: 'Season', archive2026: '2026 archive', upcoming2027: '2027 upcoming season', known2027: 'Known European races with officially published 2027 dates.',
+    season: 'Season', archive: '{season} archive', current: '{season} season', known: 'Known European races with officially published {season} dates.',
     backToRace: '← Back to race details', showingLinked: 'Showing linked race:', linkMissing: 'This race link is not in the current archive.', showAll: 'Show all races',
     planning: 'Season planning', headingList: 'Find a race', headingMonth: 'Monthly race calendar', headingMap: 'Racing across Europe',
     viewList: 'List', viewMonth: 'Calendar', viewMap: 'All races map', viewsLabel: 'Race views',
@@ -83,25 +84,25 @@ const COPY: Translations<Copy> = {
     upcomingOnly: 'Upcoming only', savedRaces: n => `Saved races (${n})`, showArchived: n => `Show archived merged / duplicate source records (${n})`, reset: 'Reset filters',
     showing: (a, b, t) => `Showing ${a}–${b} of ${t} races`, perPage: 'Races per page',
     categoryUnconfirmed: 'Category unconfirmed', dateUnconfirmed: 'Date unconfirmed', saveRace: 'Save race', removeRace: 'Remove saved race', savedOnDevice: 'Saved on device', saveOnDevice: 'Save on device',
-    note2027: '2027 dates come from official sources. Daily checks look for confirmed 2027 dates of known races; last year’s dates are never reused. Dates may change. Each competition appears once. Registration deadlines, distances and elevation are not yet verified.',
+    note: '{season} dates come from official sources. Daily checks look for confirmed {season} dates of known races; last year’s dates are never reused. Dates may change. Each competition appears once. Registration deadlines, distances and elevation are not yet verified.',
     noResults: 'No races match these filters. Try a different date, country or verification status.', previous: 'Previous', next: 'Next', pageOf: (p, n) => `Page ${p} of ${n}`,
     notesTitle: 'Source and verification notes.',
-    notes: (m, y) => `${y === 2026 ? `The 2026 season has ended. This archive is the source snapshot of ${m.asOf}; corrections published after that date may be missing.` : `2027 races come from the official UCI junior calendar and from dates verified by daily checks of official sources. More races appear as organisers publish their dates.`} Dates are those listed in the source archive, not confirmed event outcomes; ${m.missingDates} entries have no exact date. U19 participation is not verified for every event. Cancelled races stay listed and labelled. ${m.mergedRecords} merged and ${m.semanticDuplicateRecords} duplicate source records are hidden by default to prevent double counting. Map positions are approximate settlement, area or country centres, not start coordinates. 2026 levels follow the Young Peloton classification workbook, 2027 UCI levels follow the official UCI calendar; other levels remain unverified.`,
+    notes: (m, y, ended) => `${y === ARCHIVE_SEASON ? `The 2026 season has ended. This archive is the source snapshot of ${m.asOf}; corrections published after that date may be missing.` : ended ? `The ${y} season has ended. Its races stay listed with the dates their official sources published.` : `${y} races come from the official UCI junior calendar and from dates verified by daily checks of official sources. More races appear as organisers publish their dates.`} Dates are those listed in the source archive, not confirmed event outcomes; ${m.missingDates} entries have no exact date. U19 participation is not verified for every event. Cancelled races stay listed and labelled. ${m.mergedRecords} merged and ${m.semanticDuplicateRecords} duplicate source records are hidden by default to prevent double counting. Map positions are approximate settlement, area or country centres, not start coordinates. 2026 levels follow the Young Peloton classification workbook, UCI levels of later seasons follow the official UCI calendar; other levels remain unverified.`,
     pagesLabel: 'Pages', footerNavLabel: 'Project information',
     scansLink: 'Daily source checks & scan history', scansText: 'Browse daily reports, source coverage and verified race updates.',
     footer: y => `Young Peloton · European U19 road cycling calendar · ${y} · Official event names remain in their published language`,
     footerSaved: 'Saved on this device', footerAbout: 'About & methodology', footerScans: 'Scan history', footerReport: 'Report incorrect race information',
   },
   sl: {
-    metaTitle: 'Young Peloton — koledar evropskih dirk U19 2027',
-    metaDescription: 'Evropske mladinske (U19) cestne kolesarske dirke v letu 2027: datumi, uradni viri, oznake potrditve U19 in datuma ter interaktivni zemljevid. Vključen je arhiv sezone 2026.',
-    graphicLabel: 'YP / Koledar dirk', graphicTypes: 'Cesta · Kronometer · Etape', graphicSeason: 'Sezona 2027',
+    metaTitle: 'Young Peloton — koledar evropskih dirk U19 {season}',
+    metaDescription: 'Evropske mladinske (U19) cestne kolesarske dirke v letu {season}: datumi, uradni viri, oznake potrditve U19 in datuma ter interaktivni zemljevid. Vključen je arhiv preteklih sezon.',
+    graphicLabel: 'YP / Koledar dirk', graphicTypes: 'Cesta · Kronometer · Etape', graphicSeason: 'Sezona {season}',
     ogTitle: 'Young Peloton — koledar evropskih dirk U19',
     eyebrow: 'Indeks mladinskih dirk · Evropa', heroA: 'Najdi svojo naslednjo', heroB: 'kolesarsko dirko U19', heroText: 'Išči evropske mladinske kolesarske dirke po državi, datumu in vrsti dirke. Primerjaj preverjene podatke in načrtuj sezono na enem mestu.',
     explore: 'Razišči dirke', map: 'Zemljevid dirk', savedDevice: 'Shranjene dirke na tej napravi', heroNote: 'Podatki o dirkah so iz objavljenih razpisov. Pogoje prijave vedno preveri pri organizatorju.',
     statRecords: 'Evropski zapisi iz virov', statDistinct: 'Različne dirke', statCountries: 'Države / regije',
     couldNotLoad: 'Dirk ni bilo mogoče naložiti.', retry: 'Poskusi znova', loadingSeason: 'Nalaganje sezone…', loadingParts: (d, t) => `Nalaganje dirk ${d} od ${t}…`,
-    season: 'Sezona', archive2026: 'Arhiv 2026', upcoming2027: 'Prihajajoča sezona 2027', known2027: 'Znane evropske dirke z uradno objavljenimi datumi za 2027.',
+    season: 'Sezona', archive: 'Arhiv {season}', current: 'Sezona {season}', known: 'Znane evropske dirke z uradno objavljenimi datumi za {season}.',
     backToRace: '← Nazaj na podrobnosti dirke', showingLinked: 'Prikazana povezana dirka:', linkMissing: 'Te dirke ni v trenutnem arhivu.', showAll: 'Prikaži vse dirke',
     planning: 'Načrtovanje sezone', headingList: 'Poišči dirko', headingMonth: 'Mesečni koledar dirk', headingMap: 'Dirke po Evropi',
     viewList: 'Seznam', viewMonth: 'Koledar', viewMap: 'Zemljevid dirk', viewsLabel: 'Pogledi dirk',
@@ -118,25 +119,25 @@ const COPY: Translations<Copy> = {
     upcomingOnly: 'Samo prihajajoče', savedRaces: n => `Shranjene dirke (${n})`, showArchived: n => `Prikaži arhivirane združene / podvojene zapise (${n})`, reset: 'Ponastavi filtre',
     showing: (a, b, t) => `Prikazano ${a}–${b} od ${t} dirk`, perPage: 'Dirk na stran',
     categoryUnconfirmed: 'Kategorija ni potrjena', dateUnconfirmed: 'Datum ni potrjen', saveRace: 'Shrani dirko', removeRace: 'Odstrani shranjeno dirko', savedOnDevice: 'Shranjeno na napravi', saveOnDevice: 'Shrani na napravo',
-    note2027: 'Datumi za 2027 so iz uradnih virov. Dnevni pregledi iščejo potrjene datume znanih dirk; lanskih datumov nikoli ne prepisujemo. Datumi se lahko spremenijo. Vsako tekmovanje je navedeno enkrat. Roki prijav, dolžine in višinci še niso preverjeni.',
+    note: 'Datumi za {season} so iz uradnih virov. Dnevni pregledi iščejo potrjene datume znanih dirk; lanskih datumov nikoli ne prepisujemo. Datumi se lahko spremenijo. Vsako tekmovanje je navedeno enkrat. Roki prijav, dolžine in višinci še niso preverjeni.',
     noResults: 'Nobena dirka ne ustreza filtrom. Poskusi z drugim datumom, državo ali stopnjo potrditve.', previous: 'Prejšnja', next: 'Naslednja', pageOf: (p, n) => `Stran ${p} od ${n}`,
     notesTitle: 'Opombe o virih in preverjanju.',
-    notes: (m, y) => `${y === 2026 ? `Sezona 2026 je končana. Arhiv je posnetek virov z dne ${m.asOf}; popravki, objavljeni pozneje, morda manjkajo.` : `Dirke 2027 so iz uradnega UCI mladinskega koledarja in iz datumov, ki jih vsak dan preverjamo v uradnih virih. Nove dirke se pojavijo, ko organizatorji objavijo datume.`} Datumi so taki, kot jih navaja arhiv virov, in ne potrjujejo izvedbe; ${m.missingDates} zapisov nima točnega datuma. Udeležba U19 ni preverjena za vsako dirko. Odpovedane dirke ostanejo na seznamu in so označene. ${m.mergedRecords} združenih in ${m.semanticDuplicateRecords} podvojenih zapisov je privzeto skritih, da se ne štejejo dvakrat. Položaji na zemljevidu so približna središča krajev, območij ali držav, ne startne točke. Ravni za 2026 sledijo klasifikaciji Young Peloton, ravni UCI za 2027 uradnemu koledarju UCI; ostale ravni niso preverjene.`,
+    notes: (m, y, ended) => `${y === ARCHIVE_SEASON ? `Sezona 2026 je končana. Arhiv je posnetek virov z dne ${m.asOf}; popravki, objavljeni pozneje, morda manjkajo.` : ended ? `Sezona ${y} je končana. Njene dirke ostanejo na seznamu z datumi, ki so jih objavili uradni viri.` : `Dirke ${y} so iz uradnega UCI mladinskega koledarja in iz datumov, ki jih vsak dan preverjamo v uradnih virih. Nove dirke se pojavijo, ko organizatorji objavijo datume.`} Datumi so taki, kot jih navaja arhiv virov, in ne potrjujejo izvedbe; ${m.missingDates} zapisov nima točnega datuma. Udeležba U19 ni preverjena za vsako dirko. Odpovedane dirke ostanejo na seznamu in so označene. ${m.mergedRecords} združenih in ${m.semanticDuplicateRecords} podvojenih zapisov je privzeto skritih, da se ne štejejo dvakrat. Položaji na zemljevidu so približna središča krajev, območij ali držav, ne startne točke. Ravni za 2026 sledijo klasifikaciji Young Peloton, ravni UCI poznejših sezon uradnemu koledarju UCI; ostale ravni niso preverjene.`,
     pagesLabel: 'Strani', footerNavLabel: 'Informacije o projektu',
     scansLink: 'Dnevni pregledi virov in zgodovina', scansText: 'Dnevna poročila, pokritost virov in preverjene posodobitve dirk.',
     footer: y => `Young Peloton · koledar evropskih cestnih dirk U19 · ${y} · Uradna imena dirk ostajajo v izvirnem jeziku`,
     footerSaved: 'Shranjeno na tej napravi', footerAbout: 'O projektu in metodologija', footerScans: 'Zgodovina pregledov', footerReport: 'Prijavi napačen podatek o dirki',
   },
   it: {
-    metaTitle: 'Young Peloton — Calendario europeo gare U19 2027',
-    metaDescription: 'Gare europee di ciclismo su strada juniores (U19) nel 2027: date, fonti ufficiali, indicazione della conferma U19 e della data e mappa interattiva. Incluso l’archivio della stagione 2026.',
-    graphicLabel: 'YP / Calendario gare', graphicTypes: 'Strada · Crono · Tappe', graphicSeason: 'Stagione 2027',
+    metaTitle: 'Young Peloton — Calendario europeo gare U19 {season}',
+    metaDescription: 'Gare europee di ciclismo su strada juniores (U19) nel {season}: date, fonti ufficiali, indicazione della conferma U19 e della data e mappa interattiva. Incluso l’archivio delle stagioni passate.',
+    graphicLabel: 'YP / Calendario gare', graphicTypes: 'Strada · Crono · Tappe', graphicSeason: 'Stagione {season}',
     ogTitle: 'Young Peloton — Calendario europeo gare U19',
     eyebrow: 'L’indice delle gare juniores · Europa', heroA: 'Trova la tua prossima', heroB: 'gara ciclistica U19', heroText: 'Cerca le gare ciclistiche juniores europee per paese, data e tipo di gara. Confronta informazioni verificate e pianifica la stagione in un unico posto.',
     explore: 'Esplora le gare', map: 'Mappa delle gare', savedDevice: 'Gare salvate su questo dispositivo', heroNote: 'Le informazioni provengono dai calendari degli eventi. Verifica sempre le iscrizioni con l’organizzatore.',
     statRecords: 'Record europei dalle fonti', statDistinct: 'Gare distinte', statCountries: 'Paesi / regioni',
     couldNotLoad: 'Impossibile caricare le gare.', retry: 'Riprova', loadingSeason: 'Caricamento stagione…', loadingParts: (d, t) => `Caricamento gare ${d} di ${t}…`,
-    season: 'Stagione', archive2026: 'Archivio 2026', upcoming2027: 'Stagione 2027', known2027: 'Gare europee note con date 2027 pubblicate ufficialmente.',
+    season: 'Stagione', archive: 'Archivio {season}', current: 'Stagione {season}', known: 'Gare europee note con date {season} pubblicate ufficialmente.',
     backToRace: '← Torna ai dettagli della gara', showingLinked: 'Gara collegata:', linkMissing: 'Questa gara non è nell’archivio attuale.', showAll: 'Mostra tutte le gare',
     planning: 'Pianificazione stagione', headingList: 'Trova una gara', headingMonth: 'Calendario mensile', headingMap: 'Gare in tutta Europa',
     viewList: 'Elenco', viewMonth: 'Calendario', viewMap: 'Mappa delle gare', viewsLabel: 'Viste delle gare',
@@ -153,25 +154,25 @@ const COPY: Translations<Copy> = {
     upcomingOnly: 'Solo prossime', savedRaces: n => `Gare salvate (${n})`, showArchived: n => `Mostra record archiviati uniti / duplicati (${n})`, reset: 'Azzera filtri',
     showing: (a, b, t) => `Gare ${a}–${b} di ${t}`, perPage: 'Gare per pagina',
     categoryUnconfirmed: 'Categoria non confermata', dateUnconfirmed: 'Data non confermata', saveRace: 'Salva gara', removeRace: 'Rimuovi gara salvata', savedOnDevice: 'Salvata sul dispositivo', saveOnDevice: 'Salva sul dispositivo',
-    note2027: 'Le date 2027 provengono da fonti ufficiali. Controlli giornalieri cercano date 2027 confermate; le date dell’anno precedente non vengono mai riutilizzate. Le date possono cambiare. Ogni gara appare una sola volta. Scadenze d’iscrizione, distanze e dislivelli non sono ancora verificati.',
+    note: 'Le date {season} provengono da fonti ufficiali. Controlli giornalieri cercano date {season} confermate; le date dell’anno precedente non vengono mai riutilizzate. Le date possono cambiare. Ogni gara appare una sola volta. Scadenze d’iscrizione, distanze e dislivelli non sono ancora verificati.',
     noResults: 'Nessuna gara corrisponde ai filtri. Prova un’altra data, un altro paese o stato di verifica.', previous: 'Precedente', next: 'Successiva', pageOf: (p, n) => `Pagina ${p} di ${n}`,
     notesTitle: 'Note su fonti e verifica.',
-    notes: (m, y) => `${y === 2026 ? `La stagione 2026 è conclusa. L’archivio è l’istantanea delle fonti del ${m.asOf}; le correzioni pubblicate dopo potrebbero mancare.` : `Le gare 2027 provengono dal calendario UCI juniores ufficiale e da date verificate ogni giorno nelle fonti ufficiali. Altre gare compaiono quando gli organizzatori pubblicano le date.`} Le date sono quelle dell’archivio delle fonti, non esiti confermati; ${m.missingDates} record non hanno una data esatta. La partecipazione U19 non è verificata per ogni gara. Le gare annullate restano elencate e indicate. ${m.mergedRecords} record uniti e ${m.semanticDuplicateRecords} duplicati sono nascosti per evitare doppi conteggi. Le posizioni sulla mappa sono centri approssimativi di località, aree o paesi, non coordinate di partenza. I livelli 2026 seguono la classificazione Young Peloton, i livelli UCI 2027 il calendario UCI ufficiale; gli altri non sono verificati.`,
+    notes: (m, y, ended) => `${y === ARCHIVE_SEASON ? `La stagione 2026 è conclusa. L’archivio è l’istantanea delle fonti del ${m.asOf}; le correzioni pubblicate dopo potrebbero mancare.` : ended ? `La stagione ${y} è conclusa. Le sue gare restano elencate con le date pubblicate dalle fonti ufficiali.` : `Le gare ${y} provengono dal calendario UCI juniores ufficiale e da date verificate ogni giorno nelle fonti ufficiali. Altre gare compaiono quando gli organizzatori pubblicano le date.`} Le date sono quelle dell’archivio delle fonti, non esiti confermati; ${m.missingDates} record non hanno una data esatta. La partecipazione U19 non è verificata per ogni gara. Le gare annullate restano elencate e indicate. ${m.mergedRecords} record uniti e ${m.semanticDuplicateRecords} duplicati sono nascosti per evitare doppi conteggi. Le posizioni sulla mappa sono centri approssimativi di località, aree o paesi, non coordinate di partenza. I livelli 2026 seguono la classificazione Young Peloton, i livelli UCI delle stagioni successive il calendario UCI ufficiale; gli altri non sono verificati.`,
     pagesLabel: 'Pagine', footerNavLabel: 'Informazioni sul progetto',
     scansLink: 'Controlli giornalieri delle fonti', scansText: 'Rapporti giornalieri, copertura delle fonti e aggiornamenti verificati.',
     footer: y => `Young Peloton · Calendario europeo del ciclismo su strada U19 · ${y} · I nomi ufficiali restano nella lingua originale`,
     footerSaved: 'Salvate su questo dispositivo', footerAbout: 'Chi siamo e metodologia', footerScans: 'Cronologia controlli', footerReport: 'Segnala un’informazione errata',
   },
   de: {
-    metaTitle: 'Young Peloton — Europäischer U19-Rennkalender 2027',
-    metaDescription: 'Europäische Junioren-Straßenrennen (U19) 2027: Termine, offizielle Quellen, Kennzeichnung der U19- und Terminbestätigung und eine interaktive Karte. Mit Archiv der Saison 2026.',
-    graphicLabel: 'YP / Rennkalender', graphicTypes: 'Straße · Zeitfahren · Etappen', graphicSeason: 'Saison 2027',
+    metaTitle: 'Young Peloton — Europäischer U19-Rennkalender {season}',
+    metaDescription: 'Europäische Junioren-Straßenrennen (U19) {season}: Termine, offizielle Quellen, Kennzeichnung der U19- und Terminbestätigung und eine interaktive Karte. Mit Archiv vergangener Saisons.',
+    graphicLabel: 'YP / Rennkalender', graphicTypes: 'Straße · Zeitfahren · Etappen', graphicSeason: 'Saison {season}',
     ogTitle: 'Young Peloton — Europäischer U19-Rennkalender',
     eyebrow: 'Der Junioren-Rennindex · Europa', heroA: 'Finde dein nächstes', heroB: 'U19-Radrennen', heroText: 'Suche europäische Junioren-Radrennen nach Land, Datum und Rennart. Vergleiche geprüfte Informationen und plane deine Saison an einem Ort.',
     explore: 'Rennen entdecken', map: 'Rennkarte', savedDevice: 'Auf diesem Gerät gespeichert', heroNote: 'Die Renninformationen stammen aus Veranstaltungslisten. Bestätige Anmeldedetails immer beim Veranstalter.',
     statRecords: 'Europäische Quelldatensätze', statDistinct: 'Unterschiedliche Rennen', statCountries: 'Länder / Regionen',
     couldNotLoad: 'Rennen konnten nicht geladen werden.', retry: 'Erneut versuchen', loadingSeason: 'Saison wird geladen…', loadingParts: (d, t) => `Rennen werden geladen ${d} von ${t}…`,
-    season: 'Saison', archive2026: 'Archiv 2026', upcoming2027: 'Saison 2027', known2027: 'Bekannte europäische Rennen mit offiziell veröffentlichten Terminen für 2027.',
+    season: 'Saison', archive: 'Archiv {season}', current: 'Saison {season}', known: 'Bekannte europäische Rennen mit offiziell veröffentlichten Terminen für {season}.',
     backToRace: '← Zurück zu den Renndetails', showingLinked: 'Verlinktes Rennen:', linkMissing: 'Dieses Rennen ist nicht im aktuellen Archiv.', showAll: 'Alle Rennen anzeigen',
     planning: 'Saisonplanung', headingList: 'Rennen finden', headingMonth: 'Monatskalender', headingMap: 'Rennen in ganz Europa',
     viewList: 'Liste', viewMonth: 'Kalender', viewMap: 'Rennkarte', viewsLabel: 'Ansichten',
@@ -188,25 +189,25 @@ const COPY: Translations<Copy> = {
     upcomingOnly: 'Nur kommende', savedRaces: n => `Gespeicherte Rennen (${n})`, showArchived: n => `Archivierte zusammengeführte / doppelte Datensätze anzeigen (${n})`, reset: 'Filter zurücksetzen',
     showing: (a, b, t) => `${a}–${b} von ${t} Rennen`, perPage: 'Rennen pro Seite',
     categoryUnconfirmed: 'Kategorie nicht bestätigt', dateUnconfirmed: 'Datum nicht bestätigt', saveRace: 'Rennen speichern', removeRace: 'Gespeichertes Rennen entfernen', savedOnDevice: 'Auf Gerät gespeichert', saveOnDevice: 'Auf Gerät speichern',
-    note2027: 'Die Termine 2027 stammen aus offiziellen Quellen. Tägliche Prüfungen suchen bestätigte Termine bekannter Rennen; Vorjahrestermine werden nie übernommen. Termine können sich ändern. Jedes Rennen erscheint einmal. Meldeschluss, Distanzen und Höhenmeter sind noch nicht geprüft.',
+    note: 'Die Termine {season} stammen aus offiziellen Quellen. Tägliche Prüfungen suchen bestätigte Termine bekannter Rennen; Vorjahrestermine werden nie übernommen. Termine können sich ändern. Jedes Rennen erscheint einmal. Meldeschluss, Distanzen und Höhenmeter sind noch nicht geprüft.',
     noResults: 'Keine Rennen entsprechen diesen Filtern. Versuche ein anderes Datum, Land oder einen anderen Prüfstatus.', previous: 'Zurück', next: 'Weiter', pageOf: (p, n) => `Seite ${p} von ${n}`,
     notesTitle: 'Hinweise zu Quellen und Prüfung.',
-    notes: (m, y) => `${y === 2026 ? `Die Saison 2026 ist beendet. Das Archiv ist der Quellenstand vom ${m.asOf}; später veröffentlichte Korrekturen können fehlen.` : `Rennen 2027 stammen aus dem offiziellen UCI-Juniorenkalender und aus Terminen, die täglich in offiziellen Quellen geprüft werden. Weitere Rennen erscheinen, sobald Veranstalter ihre Termine veröffentlichen.`} Termine entsprechen dem Quellarchiv, nicht bestätigten Austragungen; ${m.missingDates} Einträge haben kein genaues Datum. Die U19-Teilnahme ist nicht bei jedem Rennen geprüft. Abgesagte Rennen bleiben gelistet und gekennzeichnet. ${m.mergedRecords} zusammengeführte und ${m.semanticDuplicateRecords} doppelte Datensätze sind standardmäßig ausgeblendet. Kartenpositionen sind ungefähre Orts-, Gebiets- oder Landesmittelpunkte, keine Startkoordinaten. Niveaus 2026 folgen der Young-Peloton-Klassifizierung, UCI-Niveaus 2027 dem offiziellen UCI-Kalender; andere sind ungeprüft.`,
+    notes: (m, y, ended) => `${y === ARCHIVE_SEASON ? `Die Saison 2026 ist beendet. Das Archiv ist der Quellenstand vom ${m.asOf}; später veröffentlichte Korrekturen können fehlen.` : ended ? `Die Saison ${y} ist beendet. Ihre Rennen bleiben mit den Terminen gelistet, die offizielle Quellen veröffentlicht haben.` : `Rennen ${y} stammen aus dem offiziellen UCI-Juniorenkalender und aus Terminen, die täglich in offiziellen Quellen geprüft werden. Weitere Rennen erscheinen, sobald Veranstalter ihre Termine veröffentlichen.`} Termine entsprechen dem Quellarchiv, nicht bestätigten Austragungen; ${m.missingDates} Einträge haben kein genaues Datum. Die U19-Teilnahme ist nicht bei jedem Rennen geprüft. Abgesagte Rennen bleiben gelistet und gekennzeichnet. ${m.mergedRecords} zusammengeführte und ${m.semanticDuplicateRecords} doppelte Datensätze sind standardmäßig ausgeblendet. Kartenpositionen sind ungefähre Orts-, Gebiets- oder Landesmittelpunkte, keine Startkoordinaten. Niveaus 2026 folgen der Young-Peloton-Klassifizierung, UCI-Niveaus späterer Saisons dem offiziellen UCI-Kalender; andere sind ungeprüft.`,
     pagesLabel: 'Seiten', footerNavLabel: 'Projektinformationen',
     scansLink: 'Tägliche Quellenprüfungen', scansText: 'Tägliche Berichte, Quellenabdeckung und geprüfte Rennaktualisierungen.',
     footer: y => `Young Peloton · Europäischer U19-Straßenradsportkalender · ${y} · Offizielle Rennnamen bleiben in der Originalsprache`,
     footerSaved: 'Auf diesem Gerät gespeichert', footerAbout: 'Über uns & Methodik', footerScans: 'Prüfverlauf', footerReport: 'Falsche Renninformation melden',
   },
   fr: {
-    metaTitle: 'Young Peloton — Calendrier européen des courses U19 2027',
-    metaDescription: 'Courses cyclistes juniors (U19) sur route en Europe en 2027 : dates, sources officielles, statut de confirmation U19 et des dates, et carte interactive. Archives de la saison 2026 incluses.',
-    graphicLabel: 'YP / Calendrier des courses', graphicTypes: 'Route · CLM · Étapes', graphicSeason: 'Saison 2027',
+    metaTitle: 'Young Peloton — Calendrier européen des courses U19 {season}',
+    metaDescription: 'Courses cyclistes juniors (U19) sur route en Europe en {season} : dates, sources officielles, statut de confirmation U19 et des dates, et carte interactive. Archives des saisons passées incluses.',
+    graphicLabel: 'YP / Calendrier des courses', graphicTypes: 'Route · CLM · Étapes', graphicSeason: 'Saison {season}',
     ogTitle: 'Young Peloton — Calendrier européen des courses U19',
     eyebrow: 'L’index des courses juniors · Europe', heroA: 'Trouve ta prochaine', heroB: 'course cycliste U19', heroText: 'Recherche les courses cyclistes juniors en Europe par pays, date et type de course. Compare des informations vérifiées et planifie ta saison au même endroit.',
     explore: 'Explorer les courses', map: 'Carte des courses', savedDevice: 'Courses enregistrées sur cet appareil', heroNote: 'Les informations proviennent des calendriers des épreuves. Vérifie toujours les inscriptions auprès de l’organisateur.',
     statRecords: 'Fiches européennes sources', statDistinct: 'Courses distinctes', statCountries: 'Pays / régions',
     couldNotLoad: 'Impossible de charger les courses.', retry: 'Réessayer', loadingSeason: 'Chargement de la saison…', loadingParts: (d, t) => `Chargement des courses ${d} sur ${t}…`,
-    season: 'Saison', archive2026: 'Archives 2026', upcoming2027: 'Saison 2027', known2027: 'Courses européennes connues avec des dates 2027 officiellement publiées.',
+    season: 'Saison', archive: 'Archives {season}', current: 'Saison {season}', known: 'Courses européennes connues avec des dates {season} officiellement publiées.',
     backToRace: '← Retour aux détails de la course', showingLinked: 'Course liée :', linkMissing: 'Cette course n’est pas dans les archives actuelles.', showAll: 'Afficher toutes les courses',
     planning: 'Planification de saison', headingList: 'Trouver une course', headingMonth: 'Calendrier mensuel', headingMap: 'Courses à travers l’Europe',
     viewList: 'Liste', viewMonth: 'Calendrier', viewMap: 'Carte des courses', viewsLabel: 'Vues des courses',
@@ -223,10 +224,10 @@ const COPY: Translations<Copy> = {
     upcomingOnly: 'À venir uniquement', savedRaces: n => `Courses enregistrées (${n})`, showArchived: n => `Afficher les fiches archivées fusionnées / en double (${n})`, reset: 'Réinitialiser',
     showing: (a, b, t) => `Courses ${a}–${b} sur ${t}`, perPage: 'Courses par page',
     categoryUnconfirmed: 'Catégorie non confirmée', dateUnconfirmed: 'Date non confirmée', saveRace: 'Enregistrer la course', removeRace: 'Retirer la course', savedOnDevice: 'Enregistrée sur l’appareil', saveOnDevice: 'Enregistrer sur l’appareil',
-    note2027: 'Les dates 2027 proviennent de sources officielles. Des contrôles quotidiens recherchent les dates 2027 confirmées ; les dates de l’année précédente ne sont jamais reprises. Les dates peuvent changer. Chaque épreuve apparaît une fois. Clôtures d’inscription, distances et dénivelés ne sont pas encore vérifiés.',
+    note: 'Les dates {season} proviennent de sources officielles. Des contrôles quotidiens recherchent les dates {season} confirmées ; les dates de l’année précédente ne sont jamais reprises. Les dates peuvent changer. Chaque épreuve apparaît une fois. Clôtures d’inscription, distances et dénivelés ne sont pas encore vérifiés.',
     noResults: 'Aucune course ne correspond à ces filtres. Essaie une autre date, un autre pays ou statut de vérification.', previous: 'Précédente', next: 'Suivante', pageOf: (p, n) => `Page ${p} sur ${n}`,
     notesTitle: 'Notes sur les sources et la vérification.',
-    notes: (m, y) => `${y === 2026 ? `La saison 2026 est terminée. Les archives sont l’instantané des sources du ${m.asOf} ; des corrections publiées ensuite peuvent manquer.` : `Les courses 2027 proviennent du calendrier UCI juniors officiel et de dates vérifiées chaque jour dans les sources officielles. D’autres courses apparaissent dès que les organisateurs publient leurs dates.`} Les dates sont celles des archives sources, pas des résultats confirmés ; ${m.missingDates} fiches n’ont pas de date exacte. La participation U19 n’est pas vérifiée pour chaque course. Les courses annulées restent listées et signalées. ${m.mergedRecords} fiches fusionnées et ${m.semanticDuplicateRecords} doublons sont masqués par défaut. Les positions sur la carte sont des centres approximatifs de localités, zones ou pays, pas des coordonnées de départ. Les niveaux 2026 suivent la classification Young Peloton, les niveaux UCI 2027 le calendrier UCI officiel ; les autres ne sont pas vérifiés.`,
+    notes: (m, y, ended) => `${y === ARCHIVE_SEASON ? `La saison 2026 est terminée. Les archives sont l’instantané des sources du ${m.asOf} ; des corrections publiées ensuite peuvent manquer.` : ended ? `La saison ${y} est terminée. Ses courses restent listées avec les dates publiées par leurs sources officielles.` : `Les courses ${y} proviennent du calendrier UCI juniors officiel et de dates vérifiées chaque jour dans les sources officielles. D’autres courses apparaissent dès que les organisateurs publient leurs dates.`} Les dates sont celles des archives sources, pas des résultats confirmés ; ${m.missingDates} fiches n’ont pas de date exacte. La participation U19 n’est pas vérifiée pour chaque course. Les courses annulées restent listées et signalées. ${m.mergedRecords} fiches fusionnées et ${m.semanticDuplicateRecords} doublons sont masqués par défaut. Les positions sur la carte sont des centres approximatifs de localités, zones ou pays, pas des coordonnées de départ. Les niveaux 2026 suivent la classification Young Peloton, les niveaux UCI des saisons suivantes le calendrier UCI officiel ; les autres ne sont pas vérifiés.`,
     pagesLabel: 'Pages', footerNavLabel: 'Informations sur le projet',
     scansLink: 'Contrôles quotidiens des sources', scansText: 'Rapports quotidiens, couverture des sources et mises à jour vérifiées.',
     footer: y => `Young Peloton · Calendrier européen du cyclisme sur route U19 · ${y} · Les noms officiels restent dans leur langue d’origine`,
@@ -235,32 +236,38 @@ const COPY: Translations<Copy> = {
 };
 
 export const Route = createFileRoute('/')({
-  // The upcoming season is rendered on the server (crawlers, slow phones and first paint see
+  // The opening season is rendered on the server (crawlers, slow phones and first paint see
   // the real calendar). If the live source feed is slow, the bundled UCI calendar is used and
   // the browser completes it.
-  loader: async () => {
-    if (cached2027 && Date.now() - cached2027.at < CACHE_2027_MS) return { ...cached2027.data, complete: true };
+  loader: async (): Promise<SeasonData & { complete: boolean }> => {
+    const opening = openingSeason();
+    if (cached?.opening === opening && Date.now() - cached.at < CACHE_MS) return { ...cached.data, complete: true };
+    let season = opening;
     try {
-      const data = await loadU19Races(undefined, AbortSignal.timeout(9000), 2027);
+      let data = await loadU19Races(undefined, AbortSignal.timeout(9000), season);
+      // A new season nobody has published yet never replaces the calendar with an empty page.
+      if (!data.races.length && season > FIRST_SEASON) data = await loadU19Races(undefined, AbortSignal.timeout(9000), --season);
+      const result = { season, races: data.races, manifest: data.manifest };
       // Without the live feed only the bundled UCI races come back: let the browser retry then.
-      const complete = data.races.length > bundled2027().races.length;
-      const result = { races2027: data.races, manifest2027: data.manifest };
-      if (complete) cached2027 = { at: Date.now(), data: result };
+      const complete = data.races.length > bundledSeason(season).races.length;
+      if (complete) cached = { at: Date.now(), opening, data: result };
       return { ...result, complete };
     } catch {
-      return { ...bundled2027Data(), complete: false };
+      return { season, ...bundledSeason(season), complete: false };
     }
   },
-  head: ({ match }) => {
+  head: ({ match, loaderData }) => {
     const lang = langFromSearch(match.search);
     const t = COPY[lang];
+    const season = loaderData?.season ?? openingSeason();
+    const description = forSeason(t.metaDescription, season);
     const url = SITE_URL + '/' + (lang === 'en' ? '' : `?lang=${lang}`);
     return {
       meta: [
-        { title: t.metaTitle },
-        { name: 'description', content: t.metaDescription },
+        { title: forSeason(t.metaTitle, season) },
+        { name: 'description', content: description },
         { property: 'og:title', content: t.ogTitle },
-        { property: 'og:description', content: t.metaDescription },
+        { property: 'og:description', content: description },
         { property: 'og:type', content: 'website' },
         { property: 'og:url', content: url },
         { name: 'robots', content: 'index,follow,max-image-preview:large' },
@@ -271,14 +278,10 @@ export const Route = createFileRoute('/')({
   component: Index,
 });
 
-// The live 2027 feed changes at most a few times a day; keep it briefly (per server instance / tab).
-const CACHE_2027_MS = 10 * 60 * 1000;
-let cached2027: { at: number; data: { races2027: U19Race[]; manifest2027: RaceManifest } } | undefined;
-
-function bundled2027Data() {
-  const { races, manifest } = bundled2027();
-  return { races2027: races, manifest2027: manifest };
-}
+// The live feed changes at most a few times a day; keep it briefly (per server instance / tab).
+const CACHE_MS = 10 * 60 * 1000;
+type SeasonData = { season: number; races: U19Race[]; manifest: RaceManifest };
+let cached: { at: number; opening: number; data: SeasonData } | undefined;
 
 /* ------------------------------------------------------------------ */
 /* Filter options and helpers                                          */
@@ -298,7 +301,6 @@ const todayISO = () => new Date().toISOString().slice(0, 10);
 const raceOverlaps = (r: U19Race, start: string, end: string) =>
   (!start || (r.enddate || r.date) >= start) && (!end || (r.date || r.enddate) <= end);
 const raceTypeLabel = (r: U19Race) => englishRaceType(r.type).toLowerCase();
-const raceYearOf = (r: U19Race) => (r.date.startsWith('2027-') ? 2027 : 2026);
 
 function downloadCsv(races: U19Race[], lang: Lang) {
   const t = (en: string) => tr(en, lang);
@@ -334,13 +336,13 @@ type Filters = {
   page: number; pageSize: number; linkedRace: string;
 };
 
-const DEFAULT_FILTERS: Filters = {
-  year: 2027, view: 'calendar', query: '',
+const defaultFilters = (year: number): Filters => ({
+  year, view: 'calendar', query: '',
   countries: [], months: [], categories: [], statuses: DEFAULT_STATUSES, states: DEFAULT_STATES,
   types: [], levels: [], entry: [],
   from: '', to: '', upcoming: false, savedOnly: false, archived: false,
   page: 1, pageSize: PAGE_SIZE, linkedRace: '',
-};
+});
 
 /** Multi-value keys: [URL key, filter field, allowed values (null = any), default]. */
 const LIST_PARAMS: [string, 'countries' | 'months' | 'categories' | 'statuses' | 'states' | 'types' | 'levels' | 'entry', readonly string[] | null, string[]][] = [
@@ -355,7 +357,8 @@ const LIST_PARAMS: [string, 'countries' | 'months' | 'categories' | 'statuses' |
 ];
 const MANAGED_KEYS = ['year', 'from', 'to', 'q', 'view', 'upcoming', 'saved', 'archived', 'page', 'size', 'race', ...LIST_PARAMS.map(p => p[0])];
 
-function filtersFromUrl(search: string): Filters {
+/** The opening season is the default and stays out of the URL; every other one is named. */
+function filtersFromUrl(search: string, opening: number): Filters {
   const p = new URLSearchParams(search);
   const list = (key: string, allowed: readonly string[] | null, fallback: string[]) => {
     const all = p.getAll(key).flatMap(v => v.split(',')).filter(Boolean);
@@ -363,10 +366,9 @@ function filtersFromUrl(search: string): Filters {
     if (!all.length) return fallback;
     return [...new Set(allowed ? all.filter(x => allowed.includes(x)) : all)];
   };
-  const f: Filters = { ...DEFAULT_FILTERS };
+  const f: Filters = defaultFilters(opening);
   for (const [key, field, allowed, fallback] of LIST_PARAMS) (f[field] as string[]) = list(key, allowed, fallback);
-  // The 2026 season has ended: the upcoming season is the default, the archive is opt-in.
-  f.year = p.get('year') === '2026' ? 2026 : 2027;
+  if (seasons().includes(Number(p.get('year')))) f.year = Number(p.get('year'));
   f.view = p.get('view') === 'map' ? 'map' : p.get('view') === 'month' ? 'month' : 'calendar';
   f.query = p.get('q') || '';
   f.from = p.get('from') || '';
@@ -380,10 +382,10 @@ function filtersFromUrl(search: string): Filters {
   return f;
 }
 
-function writeFiltersToUrl(f: Filters): string {
+function writeFiltersToUrl(f: Filters, opening: number): string {
   const url = new URL(window.location.href);
   for (const key of MANAGED_KEYS) url.searchParams.delete(key);
-  if (f.year === 2026) url.searchParams.set('year', '2026');
+  if (f.year !== opening) url.searchParams.set('year', String(f.year));
   for (const [key, field, , fallback] of LIST_PARAMS) {
     const items = f[field] as string[];
     if (items.join(',') === fallback.join(',')) continue;
@@ -403,26 +405,27 @@ function writeFiltersToUrl(f: Filters): string {
   return url.pathname + url.search;
 }
 
-function useCalendarFilters() {
-  const [filters, setFilters] = useState<Filters>(DEFAULT_FILTERS);
+function useCalendarFilters(openingNow: number) {
+  const [opening] = useState(openingNow);
+  const [filters, setFilters] = useState<Filters>(() => defaultFilters(opening));
   const [ready, setReady] = useState(false);
   const [mapCalendarReturn, setMapCalendarReturn] = useState('/');
   const [calendarReturnTo, setCalendarReturnTo] = useState('/');
 
   useEffect(() => {
-    setFilters(filtersFromUrl(window.location.search));
+    setFilters(filtersFromUrl(window.location.search, opening));
     setMapCalendarReturn(safeCalendarReturn(new URLSearchParams(window.location.search).get('mapReturnTo')) || '/');
     setReady(true);
-  }, []);
+  }, [opening]);
 
   useEffect(() => {
-    if (ready) setCalendarReturnTo(writeFiltersToUrl(filters));
-  }, [filters, ready]);
+    if (ready) setCalendarReturnTo(writeFiltersToUrl(filters, opening));
+  }, [filters, ready, opening]);
 
   /** Update fields; any filter change returns to page 1 and leaves a linked single race. */
   const update = useCallback((patch: Partial<Filters>) => setFilters(f => ({ ...f, linkedRace: '', page: 1, ...patch })), []);
   const setPage = useCallback((page: number) => setFilters(f => ({ ...f, page })), []);
-  const reset = useCallback(() => setFilters(f => ({ ...DEFAULT_FILTERS, year: f.year, view: f.view, pageSize: f.pageSize })), []);
+  const reset = useCallback(() => setFilters(f => ({ ...defaultFilters(f.year), view: f.view, pageSize: f.pageSize })), []);
 
   return { filters, ready, update, setPage, reset, mapCalendarReturn, calendarReturnTo };
 }
@@ -431,7 +434,7 @@ function applyFilters(races: U19Race[], f: Filters, saved: string[], lang: Lang)
   const q = f.query.trim().toLocaleLowerCase();
   const today = todayISO();
   return races.filter(r => {
-    if (f.year === 2027 ? !r.date.startsWith('2027-') : r.date.startsWith('2027-')) return false;
+    if (seasonOf(r) !== f.year) return false;
     if (f.linkedRace) return r.id === f.linkedRace;
     if (!f.archived && !visibleRace(r)) return false;
     if (f.savedOnly && !saved.includes(r.id)) return false;
@@ -457,11 +460,12 @@ function applyFilters(races: U19Race[], f: Filters, saved: string[], lang: Lang)
 function Index() {
   const { lang, locale } = useLang();
   const t = COPY[lang];
-  const { filters: f, ready, update, setPage, reset, mapCalendarReturn, calendarReturnTo } = useCalendarFilters();
   const { saved, toggle: toggleSaved, error: saveError } = useRacingSeason();
   const initial = Route.useLoaderData();
-  const [races, setRaces] = useState<U19Race[]>(initial.races2027);
-  const [manifest, setManifest] = useState<RaceManifest | null>(initial.manifest2027);
+  const { filters: f, ready, update, setPage, reset, mapCalendarReturn, calendarReturnTo } = useCalendarFilters(initial.season);
+  const [races, setRaces] = useState<U19Race[]>(initial.races);
+  const [manifest, setManifest] = useState<RaceManifest | null>(initial.manifest);
+  const ended = seasonEnded(f.year);
   const [progress, setProgress] = useState<[number, number] | null>(null);
   const [loadError, setLoadError] = useState('');
   const [advanced, setAdvanced] = useState(false);
@@ -475,9 +479,9 @@ function Index() {
   useEffect(() => {
     if (!ready) return;
     setLoadError(''); setProgress(null);
-    if (f.year === 2027) {
+    if (f.year === initial.season) {
       // Already rendered from the route loader; only complete it if the server used the bundled fallback.
-      setRaces(initial.races2027); setManifest(initial.manifest2027);
+      setRaces(initial.races); setManifest(initial.manifest);
       if (initial.complete) return;
     } else {
       setManifest(null); setRaces([]);
@@ -485,11 +489,11 @@ function Index() {
     const controller = new AbortController();
     loadU19Races((done, total) => setProgress([done, total]), controller.signal, f.year)
       .then(({ races, manifest }) => { if (controller.signal.aborted) return; setRaces(races); setManifest(manifest); })
-      .catch(err => { if (!controller.signal.aborted && f.year !== 2027) setLoadError(String(err?.message || err)); });
+      .catch(err => { if (!controller.signal.aborted && f.year !== initial.season) setLoadError(String(err?.message || err)); });
     return () => controller.abort();
   }, [f.year, ready, initial]);
 
-  useEffect(() => { if (ready) document.title = t.metaTitle.replace(/2027$/, String(f.year)); }, [f.year, ready, t]);
+  useEffect(() => { if (ready) document.title = forSeason(t.metaTitle, f.year); }, [f.year, ready, t]);
   useEffect(() => {
     if (!manifest) return;
     try {
@@ -539,8 +543,8 @@ function Index() {
         <div className="yp-season-graphic relative hidden min-h-[345px] overflow-hidden border border-white/15 lg:block" aria-hidden="true">
           <div className="absolute left-7 top-7 text-[10px] font-bold uppercase tracking-[0.3em] text-cyan-300">{t.graphicLabel}</div>
           <div className="yp-speed-stripes absolute right-[-8%] top-[20%] h-[160px] w-[120%] rotate-[-18deg]" />
-          <div className="absolute bottom-14 left-7 text-[120px] font-black leading-none tracking-[-0.12em] text-white/90">27<span className="ml-3 align-top text-lg font-medium tracking-normal text-cyan-300">/ U19</span></div>
-          <div className="absolute bottom-7 left-7 right-7 flex items-center justify-between border-t border-white/30 pt-3 text-[10px] font-bold uppercase tracking-[0.2em] text-white/65"><span>{t.graphicTypes}</span><span>{t.graphicSeason}</span></div>
+          <div className="absolute bottom-14 left-7 text-[120px] font-black leading-none tracking-[-0.12em] text-white/90">{String(initial.season).slice(2)}<span className="ml-3 align-top text-lg font-medium tracking-normal text-cyan-300">/ U19</span></div>
+          <div className="absolute bottom-7 left-7 right-7 flex items-center justify-between border-t border-white/30 pt-3 text-[10px] font-bold uppercase tracking-[0.2em] text-white/65"><span>{t.graphicTypes}</span><span>{forSeason(t.graphicSeason, initial.season)}</span></div>
         </div>
       </div>
     </section>
@@ -555,9 +559,9 @@ function Index() {
         <div className="mb-5 flex flex-wrap items-center gap-3">
           <label className="text-sm font-medium" htmlFor="season">{t.season}</label>
           <select id="season" className="rounded-md border bg-background px-3 py-2" value={f.year} onChange={e => update({ year: Number(e.target.value), from: '', to: '' })}>
-            <option value={2027}>{t.upcoming2027}</option><option value={2026}>{t.archive2026}</option>
+            {seasons().map(year => <option key={year} value={year}>{forSeason(seasonEnded(year) ? t.archive : t.current, year)}</option>)}
           </select>
-          {f.year === 2027 && <span role="status" className="text-sm text-amber-800">{t.known2027}</span>}
+          {!ended && <span role="status" className="text-sm text-amber-800">{forSeason(t.known, f.year)}</span>}
         </div>
         {tab === 'map' && f.linkedRace && <a href={raceDetailUrl(f.linkedRace, mapCalendarReturn)} className="mb-4 inline-flex rounded-md border border-sky-300 px-4 py-2 font-semibold text-sky-800 hover:bg-sky-50">{t.backToRace}</a>}
         {f.linkedRace && <div role="status" className="mb-5 rounded-lg border border-sky-300 bg-sky-50 p-4 text-slate-900">{selectedLinkedRace ? <>{t.showingLinked} <strong>{displayRaceName(selectedLinkedRace.name)}</strong></> : t.linkMissing} <button type="button" className="ml-3 underline" onClick={reset}>{t.showAll}</button></div>}
@@ -623,17 +627,17 @@ function Index() {
                     <span title={level.basis} className="rounded border border-slate-200 bg-slate-50 px-2.5 py-1 font-semibold text-slate-700">{t.levels[level.level] || level.label}</span>
                     <span className="rounded bg-muted px-2.5 py-1">{raceCategory(r.sex, lang) || t.categoryUnconfirmed}</span>
                   </div>
-                  <div className="mt-auto pt-4"><button type="button" onClick={() => void toggleSaved(r.id, raceYearOf(r), r)} aria-label={isSaved ? t.removeRace : t.saveRace} aria-pressed={isSaved} className="inline-flex min-h-11 items-center gap-2 rounded-md border px-3 py-2 text-sm font-semibold hover:bg-slate-50"><Bookmark size={16} aria-hidden="true" /> {isSaved ? t.savedOnDevice : t.saveOnDevice}</button></div>
+                  <div className="mt-auto pt-4"><button type="button" onClick={() => void toggleSaved(r.id, seasonOf(r), r)} aria-label={isSaved ? t.removeRace : t.saveRace} aria-pressed={isSaved} className="inline-flex min-h-11 items-center gap-2 rounded-md border px-3 py-2 text-sm font-semibold hover:bg-slate-50"><Bookmark size={16} aria-hidden="true" /> {isSaved ? t.savedOnDevice : t.saveOnDevice}</button></div>
                 </article>;
               })}
             </div>
-            {f.year === 2027 && <p className="my-4 rounded-xl border border-amber-300 p-4 text-sm">{t.note2027}</p>}
+            {!ended && <p className="my-4 rounded-xl border border-amber-300 p-4 text-sm">{forSeason(t.note, f.year)}</p>}
             {filtered.length === 0 && <p className="rounded-xl border border-border p-10 text-center text-muted-foreground">{t.noResults}</p>}
             {pages > 1 && <nav aria-label={t.pagesLabel} className="mt-8 flex items-center justify-center gap-4"><Button disabled={currentPage <= 1} variant="outline" onClick={() => setPage(Math.max(1, currentPage - 1))}>{t.previous}</Button><span className="text-sm tabular-nums">{t.pageOf(currentPage, pages)}</span><Button variant="outline" disabled={currentPage >= pages} onClick={() => setPage(Math.min(pages, currentPage + 1))}>{t.next}</Button></nav>}
           </>}
         {tab !== 'map' && <CountryEntryGuide codes={f.countries} />}
         <aside className="mt-10 rounded-xl border border-border bg-muted/40 p-4 text-sm text-muted-foreground">
-          <div className="flex items-start gap-2"><AlertTriangle size={18} className="mt-0.5 shrink-0" /><div><strong className="text-foreground">{t.notesTitle}</strong> {t.notes(manifest, f.year)}</div></div>
+          <div className="flex items-start gap-2"><AlertTriangle size={18} className="mt-0.5 shrink-0" /><div><strong className="text-foreground">{t.notesTitle}</strong> {t.notes(manifest, f.year, ended)}</div></div>
         </aside>
       </>}
     </div>

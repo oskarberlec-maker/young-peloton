@@ -47,7 +47,15 @@ describe('interface translations', () => {
     expect(raceNote('Objavljenih 8 uvrstitev UCI; popolnost protokola ni dokazana', 'fr')).toBe('8 classements UCI publiés ; exhaustivité des résultats non établie');
     expect(savedChangeText('Start date: 2027-04-01 → 2027-04-02', 'it')).toBe('Data di inizio: 2027-04-01 → 2027-04-02');
     expect(savedChangeText('2027 race date confirmed: 2027-05-01', 'sl')).toBe('Potrjen datum dirke 2027: 2027-05-01');
+    expect(savedChangeText('2028 race date confirmed: 2028-05-01', 'sl')).toBe('Potrjen datum dirke 2028: 2028-05-01');
     expect(racePlace('', 'de')).toBe('Ort nicht angegeben');
+  });
+
+  it('translates the source notes the daily reader writes in later seasons', () => {
+    expect(raceNote('2027 dates published in the official national federation calendar.', 'sl')).toBe('Datumi za 2027 so objavljeni v uradnem koledarju nacionalne zveze.');
+    expect(raceNote('2028 dates published in the official national federation calendar.', 'sl')).toBe('Datumi za 2028 so objavljeni v uradnem koledarju nacionalne zveze.');
+    expect(raceNote('Verified from the 2028 UCI Men Junior calendar and competition details.', 'de')).toBe('Geprüft anhand des UCI-Kalenders 2028 Junioren und der Wettbewerbsdetails.');
+    expect(raceNote('2028 is mentioned in a note nobody translated.', 'fr')).toBe('2028 is mentioned in a note nobody translated.');
   });
 });
 

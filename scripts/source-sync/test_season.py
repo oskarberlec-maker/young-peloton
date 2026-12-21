@@ -50,6 +50,12 @@ class Season(unittest.TestCase):
                         self.assertNotRegex(text, r'(?<!\d)202[78](?!\d)', f'{path.name}:{token.start[0]}')
                 previous = token.type
 
+    def test_the_website_switches_with_the_reader(self):
+        site = (HERE.parents[1] / 'src/lib/season.ts').read_text(encoding='utf-8')
+        self.assertIn(f'now.getUTCMonth() >= {season.SWITCH_MONTH - 1} ', site)
+        self.assertIn(f'ARCHIVE_SEASON = {season.ARCHIVE_YEAR};', site)
+        self.assertIn(f'FIRST_SEASON = {season.FIRST_YEAR};', site)
+
     def test_the_reader_one_season_later(self):
         result = subprocess.run([sys.executable, '-m', 'unittest', 'season_2028'], cwd=HERE, capture_output=True, text=True,
                                 env={**os.environ, 'YP_SEASON': '2028', 'PYTHONUTF8': '1'}, timeout=120)

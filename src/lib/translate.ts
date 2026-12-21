@@ -3,6 +3,7 @@ import { useLang, type Lang } from './i18n';
 import { englishCategory, englishConfirmation, englishPlace, englishRaceNote, englishRaceType } from './u19-english';
 import { displayPlace } from './race-name';
 import type { RaceLevelInfo } from './race-level';
+import { FIRST_SEASON } from './season';
 import { UI_DICT } from './dict/ui';
 import { DATA_DICT } from './dict/race-data';
 import { NOTES_DICT } from './dict/race-notes';
@@ -67,7 +68,12 @@ export function raceNote(value: string, lang: Lang): string {
   if (junior) return tr('Published actual classifications; explicitly listed individual juniors aged 17–18: {n}', lang, { n: junior[1]! });
   const uci = UCI_ROWS.exec(en);
   if (uci) return tr('{n} UCI placings published; completeness of the results sheet not established', lang, { n: uci[1]! });
-  return tr(en, lang);
+  if (hasTranslation(en)) return tr(en, lang);
+  // The daily reader writes the same sentences every season; the dictionary holds them for the first one.
+  const years = [...new Set(en.match(/\b20\d\d\b/g) ?? [])];
+  const first = String(FIRST_SEASON);
+  if (years.length === 1 && hasTranslation(en.replaceAll(years[0]!, first))) return tr(en.replaceAll(years[0]!, first), lang).replaceAll(first, years[0]!);
+  return en;
 }
 
 /** Venue in a uniform spelling, or a translated "not specified". */
@@ -90,8 +96,8 @@ export function raceLevelText(level: RaceLevelInfo, lang: Lang): RaceLevelInfo {
 /** "Start date: 2027-04-01 → 2027-04-02" change notes stored on the device. */
 export function savedChangeText(change: string, lang: Lang): string {
   if (lang === 'en') return change;
-  const confirmed = /^2027 race date confirmed: (.+)$/.exec(change);
-  if (confirmed) return tr('2027 race date confirmed: {date}', lang, { date: confirmed[1]! });
+  const confirmed = /^(20\d\d) race date confirmed: (.+)$/.exec(change);
+  if (confirmed) return tr('{year} race date confirmed: {date}', lang, { year: confirmed[1]!, date: confirmed[2]! });
   const field = /^([^:]+): (.*) → (.*)$/.exec(change);
   if (!field) return change;
   const side = (value: string) => (value === 'not listed' ? tr('not listed', lang) : value);

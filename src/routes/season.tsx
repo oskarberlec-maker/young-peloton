@@ -5,6 +5,7 @@ import { Bookmark, CalendarDays, Download, Upload } from 'lucide-react';
 import { countryLabel, loadU19Races, niceDate, type U19Race } from '@/lib/u19-data';
 import { downloadIcs } from '@/lib/race-calendar';
 import { useRacingSeason } from '@/lib/use-racing-season';
+import { earlierEditions, readerSeason, seasonOf, seasonOfId, seasons } from '@/lib/season';
 import { safeSavedIds } from '@/lib/season-storage';
 import { getRaceLevel } from '@/lib/race-level';
 import { SavedRaceAlertsPanel } from '@/components/SavedRaceAlertsPanel';
@@ -27,8 +28,6 @@ export const Route = createFileRoute('/season')({
   component: SavedPage,
 });
 
-const raceYear = (id: string) => id.startsWith('uci-2027-') || id.startsWith('confirmed-2027-') ? 2027 : 2026;
-
 function SavedPage() {
   const { saved, ready, error, toggle, clearAll, importIds } = useRacingSeason();
   const t = useT();
@@ -38,38 +37,36 @@ function SavedPage() {
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState('');
   const [importMessage, setImportMessage] = useState('');
-  const years = useMemo(() => [...new Set(saved.map(raceYear))].sort().join(','), [saved]);
+  const oldest = useMemo(() => saved.length ? Math.min(readerSeason(), ...saved.map(seasonOfId)) : 0, [saved]);
 
   useEffect(() => {
     if (!ready) return;
-    if (!years) { setRaces([]); setLoading(false); setLoadError(''); return; }
+    if (!oldest) { setRaces([]); setLoading(false); setLoadError(''); return; }
     const controller = new AbortController();
     setLoading(true);
     setLoadError('');
-    // Include 2027 editions even if the user only bookmarked the 2026 race.
-    const requestedYears=new Set(years.split(',').map(Number));
-    if(requestedYears.has(2026))requestedYears.add(2027);
-    void Promise.all([...requestedYears].map(y => loadU19Races(undefined, controller.signal, y)))
+    // Include later editions even if the user only bookmarked the race of an earlier season.
+    void Promise.all(seasons().filter(y => y >= oldest).map(y => loadU19Races(undefined, controller.signal, y)))
       .then(results => { if (!controller.signal.aborted) setRaces(results.flatMap(x => x.races)); })
       .catch(reason => { if (!controller.signal.aborted) setLoadError(String(reason)); })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
-  }, [ready, years]);
+  }, [ready, oldest]);
 
   const savedSet = useMemo(() => new Set(saved), [saved]);
   const selected = useMemo(() => races.filter(r => savedSet.has(r.id))
     .sort((a,b) => a.date.localeCompare(b.date)), [races, savedSet]);
   const missing = !loading && !loadError ? saved.filter(id => !races.some(r => r.id === id)) : [];
-  const futureEditions = useMemo(() => {
-    const result=new Map<string,U19Race>();
-    for(const r of races){
-      if(r.date.startsWith('2027-')&&r.source2026Id){
-        const existing=result.get(r.source2026Id);
-        if(!existing||r.date<existing.date)result.set(r.source2026Id,r);
-      }
+  // The newest known edition of every earlier race; of two on one race, the first in the calendar.
+  const nextEditions = useMemo(() => {
+    const byId = Object.fromEntries(races.map(r => [r.id, r]));
+    const result = new Map<string, U19Race>();
+    for (const r of races) for (const id of earlierEditions(byId, r.id)) {
+      const known = result.get(id);
+      if (!known || seasonOf(r) > seasonOf(known) || (seasonOf(r) === seasonOf(known) && r.date < known.date)) result.set(id, r);
     }
     return result;
-  },[races]);
+  }, [races]);
 
   const exportBackup = () => {
     const data = JSON.stringify({ format: 'young-peloton-bookmarks-v1', savedRaceIds: saved }, null, 2);
@@ -131,22 +128,23 @@ function SavedPage() {
           <a href={withLang('/', lang)} className="mt-3 inline-block rounded-md bg-slate-950 px-5 py-2 font-semibold text-white">{t('Explore races')}</a>
         </div>}
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          {selected.map(r => <article key={r.id} className="rounded-xl border p-4">
+          {selected.map(r => {
+            const next = nextEditions.get(r.id);
+            return <article key={r.id} className="rounded-xl border p-4">
             <p className="text-sm font-semibold text-sky-700">{date(r.date)}{r.enddate && r.enddate !== r.date ? ' – ' + date(r.enddate) : ''}</p>
             <h3 className="mt-2 font-bold"><Link to="/race/$raceId" params={{raceId:r.id}} search={langSearch(lang)} className="hover:underline">{displayRaceName(r.name)}</Link></h3>
             <p className="mt-1 text-sm text-muted-foreground">{racePlace(r.place, lang)} · {countryLabel(r.countryCode, r.country, lang)}</p>
             <RaceStatusBadges race={r} className="mt-2" />
             <p className="mt-2 text-xs text-muted-foreground">{raceLevelText(getRaceLevel(r), lang).label}</p>
-            {futureEditions.has(r.id) && <div className="mt-3 rounded-lg border border-sky-200 bg-sky-50 p-3 text-sm">
-              <p className="font-bold text-sky-900">{t('2027 date confirmed')}</p>
-              <p className="mt-1 text-slate-800">{date(futureEditions.get(r.id)!.date)}
-                {futureEditions.get(r.id)!.enddate!==futureEditions.get(r.id)!.date
-                  ? ' – '+date(futureEditions.get(r.id)!.enddate):''}</p>
-              <Link to="/race/$raceId" params={{raceId:futureEditions.get(r.id)!.id}} search={langSearch(lang)}
-                className="mt-1 inline-block font-semibold text-sky-800 underline">{t('View 2027 edition')}</Link>
+            {next && <div className="mt-3 rounded-lg border border-sky-200 bg-sky-50 p-3 text-sm">
+              <p className="font-bold text-sky-900">{t('{year} date confirmed', { year: seasonOf(next) })}</p>
+              <p className="mt-1 text-slate-800">{date(next.date)}{next.enddate !== next.date ? ' – ' + date(next.enddate) : ''}</p>
+              <Link to="/race/$raceId" params={{raceId:next.id}} search={langSearch(lang)}
+                className="mt-1 inline-block font-semibold text-sky-800 underline">{t('View {year} edition', { year: seasonOf(next) })}</Link>
             </div>}
             <button className="mt-3 rounded-md border px-3 py-1 text-sm" onClick={() => void toggle(r.id)}>{t('Remove from device')}</button>
-          </article>)}
+          </article>;
+          })}
         </div>
         {missing.length > 0 && !loading && !loadError && <p className="text-sm text-amber-800">{t('{n} saved race(s) are not in the currently published calendar. Their saved IDs are preserved in your backup.', { n: missing.length })}</p>}
         {saved.length > 0 && <button onClick={() => { if (window.confirm(t('Remove all saved races from this device?'))) void clearAll(); }}

@@ -9,6 +9,7 @@ import { niceDate, safeUrl, countryLabel } from '@/lib/u19-data';
 import { Link } from '@tanstack/react-router';
 import { sourceLabel } from '@/lib/source-label';
 import { mappedRaceLocation } from '@/lib/country-centres';
+import { ARCHIVE_SEASON, seasonOf } from '@/lib/season';
 
 // Use the archived, locally served Leaflet dependencies; no extra npm package is required.
 const LEAFLET_ROOT = '/vendor/leaflet/';
@@ -109,7 +110,7 @@ export function U19Map({races,returnTo='/',focusRaceId}:{races:U19Race[];returnT
     {error&&<p role="alert" className="text-red-600">{t('Map unavailable:')} {error}</p>}
     <div ref={holder} className="h-[440px] md:h-[580px] w-full rounded-xl border border-border bg-muted" aria-label={t('Map of European U19 race locations')} />
     <p className="text-xs text-muted-foreground">{t('Geocoding supplied in the source archive (GeoNames / Natural Earth). Map tiles © OpenStreetMap contributors. Zoom in or select a marker to inspect races at that location.')}</p>
-    {races.some(r=>r.date.startsWith('2027-'))&&<p className="text-xs text-muted-foreground">{t('Markers use archived approximate locations when available; otherwise 2027 races are placed near the country centre and shown in amber. Neither is a confirmed 2027 starting point.')}</p>}
+    {races.some(r=>seasonOf(r)!==ARCHIVE_SEASON)&&<p className="text-xs text-muted-foreground">{t('Markers use archived approximate locations when available; otherwise races are placed near the country centre and shown in amber. Neither is a confirmed starting point.')}</p>}
     {selected&&<section id="selected-map-location" className="rounded-xl border border-border p-4" aria-live="polite">
       <div className="flex items-center justify-between gap-3"><h3 className="text-lg font-bold">{t('{place} — {n} race records',{place:selected.place,n:selected.races.length})}</h3><button className="text-sm underline" onClick={()=>setSelected(null)}>{t('Close')}</button></div>
       {selected.precision==='country'&&<p className="text-amber-700 text-sm">{t('Only a country-level location is known for these records.')}</p>}

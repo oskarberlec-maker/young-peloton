@@ -1,6 +1,6 @@
 import { createFileRoute } from '@tanstack/react-router';
 import {
-  deliverOne,extractNew2027Confirmations,extractSavedRaceChanges,jsonResponse,listSubscriptions,
+  deliverOne,extractNewConfirmations,extractSavedRaceChanges,jsonResponse,listSubscriptions,
   pendingForSubscription,pushConfigured,removeSubscription,saveUpdatedSubscription,
 } from '@/lib/push-server';
 
@@ -24,7 +24,7 @@ export const Route = createFileRoute('/api/push-dispatch')({
       if(!pushConfigured())return jsonResponse({error:'Push service not configured'},503);
       try{
         const [history,overrides]=await Promise.all([loadJson('history.json'),loadJson('overrides.json')]);
-        const confirmations=extractNew2027Confirmations(history,overrides);
+        const confirmations=extractNewConfirmations(history,overrides);
         const changes=extractSavedRaceChanges(history,overrides,new Date().toISOString().slice(0,10));
         const events=[...confirmations,...changes];
         if(!events.length)return jsonResponse({success:true,confirmations:0,changes:0,attempted:0,sent:0});

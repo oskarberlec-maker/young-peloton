@@ -1,5 +1,6 @@
 import { correctDiscipline } from './discipline-corrections';
-import { applySourceUpdates, loadSourceUpdates, mergeConfirmed2027 } from './source-updates';
+import { applySourceUpdates, loadSourceUpdates, mergeConfirmed } from './source-updates';
+import { ARCHIVE_SEASON, FIRST_SEASON, seasonOfId, seasons } from './season';
 import { UCI_2027_RACES } from './uci-2027';
 import { applyExcelRaceLevels } from './race-level-data';
 import { applyLatestExcelRaceLevels } from './excel-rank-apply';
@@ -20,6 +21,7 @@ export type U19Race = {
   /** Imported 2026 Excel tier; not part of the original archive row data. */
   levelSymbol?: ExcelLevelSymbol;
   liveLevel?: 'uci' | 'national' | 'regional';
+  /** ID of the previous edition (a 2026 race for 2027, a 2027 race for 2028, …). */
   source2026Id?: string; uciClass?: string; sourceUpdatedAt?: string; updateSourceUrl?: string;
   /** 1 when U19 riders start together with other categories (an open race anyone licensed can enter). */
   openRace?: number;
@@ -98,27 +100,33 @@ function archive(onProgress?: (loaded:number,total:number)=>void) {
   if (!archivePromise) archivePromise = loadArchive(onProgress).catch(error=>{archivePromise=undefined;throw error;});
   return archivePromise;
 }
-const manifest2027 = (races: U19Race[]): RaceManifest => ({year:2027,asOf:'2026-10-28',sourceMeta:{total:races.length,cancelled:races.filter(r=>r.state==='cancelled').length,complete:false},rawEuropeanRecords:races.length,uniqueVisibleRecords:races.filter(visibleRace).length,mergedRecords:0,semanticDuplicateRecords:0,missingDates:0,allHaveSource:true,fields:[],parts:[]});
-/** The bundled UCI 2027 calendar, available synchronously (server render and first paint). */
-export function bundled2027(): {manifest:RaceManifest;races:U19Race[]} {
-  const races=UCI_2027_RACES.map(r=>correctDiscipline({...r}));
-  return {races,manifest:manifest2027(races)};
+const seasonManifest = (season: number, races: U19Race[]): RaceManifest => ({year:season,asOf:season===FIRST_SEASON?'2026-10-28':'',sourceMeta:{total:races.length,cancelled:races.filter(r=>r.state==='cancelled').length,complete:false},rawEuropeanRecords:races.length,uniqueVisibleRecords:races.filter(visibleRace).length,mergedRecords:0,semanticDuplicateRecords:0,missingDates:0,allHaveSource:true,fields:[],parts:[]});
+/** Only the first season has a UCI calendar in the site; the daily reader publishes all later ones. */
+const bundledRaces = (season: number) => season===FIRST_SEASON ? UCI_2027_RACES : [];
+/** The bundled UCI calendar of a season, available synchronously (server render and first paint). */
+export function bundledSeason(season: number): {manifest:RaceManifest;races:U19Race[]} {
+  const races=bundledRaces(season).map(r=>correctDiscipline({...r}));
+  return {races,manifest:seasonManifest(season,races)};
 }
+/** One season, or the archive with every later season when no year is given. */
 export async function loadU19Races(onProgress?: (loaded:number,total:number)=>void, signal?:AbortSignal, year?:number):Promise<{manifest:RaceManifest;races:U19Race[]}> {
   const updates=loadSourceUpdates(signal);
-  let base: {manifest:RaceManifest;races:U19Race[]};
-  if(year===2027) {
-    base={races:UCI_2027_RACES,manifest:manifest2027(UCI_2027_RACES)};
-  } else {
+  const published=year===undefined?seasons().filter(s=>s!==ARCHIVE_SEASON).reverse():year===ARCHIVE_SEASON?[]:[year];
+  let base: U19Race[]=published.flatMap(bundledRaces);
+  let manifest: RaceManifest|undefined;
+  if(year===undefined || year===ARCHIVE_SEASON) {
     const data=await archive(onProgress);
-    base={manifest:data.manifest,races:year===2026?data.races:[...data.races,...UCI_2027_RACES]};
+    manifest=data.manifest;
+    base=[...data.races,...base];
   }
   if(signal?.aborted)throw new DOMException('Aborted','AbortError');
   const payload=await updates;
   // Duplicate detection needs the current (updated) dates, so updates are applied
   // before merging new editions and again for any override of a merged edition.
-  let races: U19Race[] = (year===2026?applySourceUpdates(base.races,payload):applySourceUpdates(mergeConfirmed2027(applySourceUpdates(base.races,payload),payload),payload)).map(r=>correctDiscipline({...r}));
-  if(year!==2026){
+  let races=applySourceUpdates(base,payload);
+  if(published.length) races=applySourceUpdates(published.reduce((list,season)=>mergeConfirmed(list,payload,season),races),payload);
+  races=races.map(r=>correctDiscipline({...r}));
+  if(published.includes(FIRST_SEASON)){
     try{
       const response=await fetch(dataUrl('/data/2027/edition-links.json'),{signal:signal??null});
       if(response.ok){
@@ -131,16 +139,16 @@ export async function loadU19Races(onProgress?: (loaded:number,total:number)=>vo
       }
     }catch{ /* Links add convenience; never hide race dates when unavailable. */ }
   }
-  if(year===2027) base.manifest={...base.manifest,rawEuropeanRecords:races.length,uniqueVisibleRecords:races.filter(visibleRace).length,sourceMeta:{...base.manifest.sourceMeta,total:races.length,cancelled:races.filter(r=>r.state==='cancelled').length}};
-  base.manifest={...base.manifest,uniqueVisibleRecords:races.filter(visibleRace).length};
+  manifest=manifest?{...manifest,uniqueVisibleRecords:races.filter(visibleRace).length}:seasonManifest(published[0]!,races);
   races.sort((a,b)=>(a.date||'9999').localeCompare(b.date||'9999')||a.name.localeCompare(b.name)||a.id.localeCompare(b.id));
-  return {manifest:base.manifest,races};
+  return {manifest,races};
 }
 
 /** A detail page needs one lookup shard and one archive part, never all 54. */
 export async function loadU19Race(id:string, signal?:AbortSignal):Promise<U19Race|null> {
-  if(id.startsWith('uci-2027-') || id.startsWith('confirmed-2027-')) {
-    const {races}=await loadU19Races(undefined,signal,2027);
+  const season=seasonOfId(id);
+  if(season!==ARCHIVE_SEASON) {
+    const {races}=await loadU19Races(undefined,signal,season);
     return races.find(r=>r.id===id)||null;
   }
   const updates=loadSourceUpdates(signal);
