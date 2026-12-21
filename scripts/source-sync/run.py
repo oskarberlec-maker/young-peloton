@@ -24,7 +24,7 @@ from pdf_evidence import pdf_evidence
 from conflicts import reconcile
 from ffc_discovery import event_id as ffc_event_id, calendar_entries as ffc_entries, detail as ffc_detail, non_junior_detail
 from confirmations import edition as new_edition
-from national_calendars import read_calendars, fetch_details, plan as national_plan, covered as national_reader_for, calendar_event_page, event_sources, READERS as NATIONAL_READERS, tidy_new_races, edition_2027
+from national_calendars import read_calendars, fetch_details, plan as national_plan, covered as national_reader_for, calendar_event_page, event_sources, READERS as NATIONAL_READERS, fill_places, tidy_new_races, edition_2027
 from relevance import prune, protected
 
 from reporting import (review_category, coverage, review_reasons, review_issue, legacy_review_reasons, host_summaries,
@@ -691,7 +691,7 @@ def run(args):
                 rec.update(needsReview=False, reviewReasons=[], supportedRecords=max(1, rec.get('supportedRecords', 0)))
 
     # Whole national calendars: the 2027 records that no stored link points to.
-    national_unmatched = []
+    national_unmatched, national_places = [], []
     national_events = {}
     state['nationalCalendars'] = previous.get('nationalCalendars', {})
     if not fixtures and not args.limit:
@@ -718,6 +718,7 @@ def run(args):
             calendar_verified.extend(national['verified'])
             new_editions.extend(national['newEditions'])
             national_unmatched = national['unmatched']
+            national_places = national['places']
             counts['nationalCalendars'] = national['stats']
             previous_calendars = state['nationalCalendars']
             state['nationalCalendars'] = {}
@@ -782,6 +783,7 @@ def run(args):
     counts['confirmed2027Added'] = added
     # Races added by earlier runs under older name rules (type, non-competitive rides).
     counts['newRacesTidied'] = len(tidy_new_races(confirmed, now, history))
+    counts['placesFilled'] = len(fill_places(confirmed, national_places, now, history))
 
     # A source-wide template change should not rewrite many races at once.
     from collections import Counter

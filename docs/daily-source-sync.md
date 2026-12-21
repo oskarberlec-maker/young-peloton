@@ -555,3 +555,46 @@ upcoming events (`div.callendar-item`), e.g. January 2027 cyclo-cross races.
 own `Data:` row is still read. Pages return to the weekly rotation after their
 next full read. The reader version is unchanged so this does not force a full
 re-read of every source.
+
+## Portugal, Ireland, Germany and the Balkans (21 December 2026)
+
+New national calendar readers, all in `national_calendars.py`, with the
+honest User-Agent and only sources whose robots.txt allows reading.
+
+| Reader | Country | Source | What counts |
+| --- | --- | --- | --- |
+| `FPC` | PT | the season form of fpciclismo.pt/calendario (one POST) | classes 1.14/2.14 and names with Sub19 are junior races; 1.13 and the women's cup (1.19) only continue confirmed races |
+| `Cycling Ireland` (IE) and `Cycling Ireland (Ulster)` (GB) | IE, GB | the event feed behind cyclingireland.ie/events/find-an-event | no categories: only races confirmed as U19 in 2026; the county decides the country |
+| `Baden-Württemberg` | DE | PDF on wrsv.de, transcribed in `data/bawue-calendar-2027.json` | confirmed races, plus rows that name the juniors |
+| `FRC`, `BCU` | RO, BG | The Events Calendar API of the federation site | road series without categories: only confirmed races |
+| `KZS`, `HBS` | SI, HR | month pages of prijavim.se and the leagues on each event page (weekly cache) | "OCK - mladinci" is a junior race |
+| `CFM` | MK | cfm.org.mk/api/races | the federation's junior categories |
+
+**Name keys.** `race_key` has a rule per country (`NAME_KEYS`) where the
+calendar writes one race differently each year: numbered Portuguese cup
+rounds, Irish GP/Grand Prix and stage suffixes, Romanian series labels,
+Slovenian dates and league labels. `core.normalized` transliterates Cyrillic;
+before, every Cyrillic name became an empty string and all Macedonian or
+Bulgarian races shared one identity.
+
+**Places.** Where the calendar gives this season's place (`currentPlace`), a
+race that moved gets the new place without last year's map position. "a
+definir" leaves the place empty; `fill_places` adds it once it is published.
+
+**Championship days.** A national championship listed only as a whole event
+(26-27 June) keeps those dates and says that the junior race day is not
+published yet.
+
+**Report.** Calendars without age categories only count the other events
+(`withoutCategory`); most of them are adult races, not missing junior races.
+
+**The PDF transcription** is used only while the page links that exact PDF. A
+new version appears in the report as `pdf_2027_review`.
+
+**Not readable or not final on 21 December 2026.** British Cycling and
+Cycling Time Trials deny automated access and rad-net.de disallows it in
+robots.txt, so Great Britain outside Northern Ireland and the rest of Germany
+have no reader. Serbia has published a proposal and Greece a draft; both wait
+for the final calendar. No 2027 road calendar was found for Bosnia and
+Herzegovina, Montenegro, Albania and Kosovo; Bulgaria and North Macedonia are
+read already but have not entered 2027 road races.

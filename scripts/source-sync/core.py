@@ -11,8 +11,19 @@ FIELDS = {'date', 'enddate', 'name', 'place', 'type', 'state', 'liveLevel', 'uci
 LEVELS = {'uci', 'national', 'regional'}
 
 
+# Without a transliteration every Cyrillic race name would normalize to '' and all
+# Bulgarian or Macedonian races would look like one race.
+CYRILLIC = {ord(c): latin for c, latin in zip(
+    'абвгдежзијклљмнњопрстћуфхцчџшщъыьэюяђѕєіґ',
+    ('a', 'b', 'v', 'g', 'd', 'e', 'zh', 'z', 'i', 'j', 'k', 'l', 'lj', 'm', 'n', 'nj', 'o', 'p', 'r', 's', 't', 'c', 'u',
+     'f', 'h', 'c', 'ch', 'dzh', 'sh', 'sht', 'a', 'y', '', 'e', 'yu', 'ya', 'dj', 'dz', 'e', 'i', 'g'))}
+
+
 def normalized(value):
-    return ' '.join(unicodedata.normalize('NFKD', value).encode('ascii', 'ignore').decode().lower().split())
+    value = unicodedata.normalize('NFKD', value)
+    if not value.isascii():
+        value = value.lower().translate(CYRILLIC)
+    return ' '.join(value.encode('ascii', 'ignore').decode().lower().split())
 
 
 def canonical(url):
