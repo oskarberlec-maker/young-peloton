@@ -66,9 +66,27 @@ def dates_only(body, content_type, race, url, page=None, linked_edition=False):
             return None
     return {**observed, 'fields': fields}
 
+# The website lists a published race only when all of these are text (src/lib/source-updates.ts).
+TEXT_FIELDS = ('name', 'place', 'countryCode', 'country', 'sex', 'type', 'confirmation', 'status', 'sourceUrl', 'proofUrl',
+               'resultUrl', 'bucket', 'state', 'precision', 'region', 'source2026Id', 'sourceUpdatedAt')
+
+
+def empty_text(race):
+    """Text fields stored as null: five Dutch archive races have no place."""
+    return {key: '' for key in TEXT_FIELDS if race.get(key, '') is None}
+
+
+def repair_empty_text(confirmed):
+    """Races published with a null text field were hidden by the website. Returns the IDs repaired."""
+    repaired = [rid for rid, race in confirmed.items() if empty_text(race)]
+    for rid in repaired:
+        confirmed[rid].update(empty_text(confirmed[rid]))
+    return repaired
+
+
 def edition(race, fields, url, now, uci_id=None):
     rid = uci_id or 'confirmed-2027-' + hashlib.sha256('|'.join(identity(race)).encode()).hexdigest()[:20]
-    return {**race, **fields, 'id': rid, 'source2026Id': race.get('source2026Id', race['id']),
+    return {**race, **empty_text(race), **fields, 'id': rid, 'source2026Id': race.get('source2026Id', race['id']),
             'sourceUrl': url, 'proofUrl': url, 'resultUrl': '', 'bucket': 'confirmed',
             'state': 'active', 'duplicate': 0, 'sourceUpdatedAt': now, 'updateSourceUrl': url,
             'status': '2027 dates explicitly published by the official source.',
