@@ -1,0 +1,31 @@
+{
+  "note": "Road races transcribed by hand from the joint 2027 calendar of the Baden and Württemberg cycling federations (\"Terminkalender Straße/Bahn/MTB/Cross/Gravel Saison 2027\", as of 28 November 2026). Read only while the federation page still links this exact PDF. The PDF has no age categories, so only races that were confirmed as U19 in 2026 are listed (`knownAs` gives the 2026 name where it differs), plus rows that name the juniors themselves: BL Junioren, DM EZF + BL (U19), BL + DM Berg U19/Frauen, LVM Berg U19. The four days of The Race Days Stuttgart are one race. Left out: rows with an open question (\"????\", \"Ort?\"), rows of events that were not U19 races in 2026, and Interstuhl Cup Tailfingen, which moved from September to June (more than six weeks from the previous edition).",
+  "pdfUrl": "https://wrsv.de/fileadmin/wrsv/downloads/Downloads_Strasse_Bahn/Renntermine_2027_BAWUE_zusammengefuehrt-V30.11.2026.pdf",
+  "transcribedAt": "2026-12-21",
+  "entries": [
+    {"date": "2027-03-29", "name": "51. Rund um Schönaich", "knownAs": "50. Rund um Schönaich - 1. Lauf zur «Müller - Die lila Logistik Rad-Bundesliga» Junioren", "category": "STR RR · BL Junioren", "sex": ["U19M", "U19W"], "place": "Schönaich"},
+    {"date": "2027-04-11", "name": "53. Backnanger Rundstreckenrennen", "category": "STR RR", "sex": ["U19M", "U19W"], "place": "Backnang-Waldrems"},
+    {"date": "2027-05-15", "name": "52. Wyhler Radrennen", "knownAs": "Kaiserstuhl-Tuniberg Cup 1. Etappe - 52. Wyhler Radrennen", "category": "STR KRIT · KTC", "sex": ["U19M", "U19W"], "place": "Wyhl"},
+    {"date": "2027-05-16", "name": "Große Weinpreis der WG Achkarren", "knownAs": "Kaiserstuhl-Tuniberg Cup 2. Etappe - GP der Winzergenossenschaft Achkarren", "category": "STR RR · KTC/BaWü SC", "sex": ["U19M", "U19W"], "place": "Vogtsburg-Achkarren"},
+    {"date": "2027-05-17", "name": "66. Leo Wirth Gedächtnisrennen", "knownAs": "Kaiserstuhl-Tuniberg Cup 3. Etappe- 65. Leo Wirth Gedächtnissrennen", "category": "STR RR · KTC", "sex": ["U19M", "U19W"], "place": "Merdingen"},
+    {"date": "2027-05-27", "enddate": "2027-05-30", "name": "The Race Days Stuttgart", "knownAs": "The Race Days Stuttgart 2026 - Etappenrennen", "category": "STR RR · Etappenr.", "sex": ["U19M", "U19W"], "place": "Stuttgart"},
+    {"date": "2027-05-30", "name": "61. Kirchbergrennen in Hofweier", "category": "STR RR", "sex": ["U19M", "U19W"], "place": "Hohberg-Hofweier"},
+    {"date": "2027-06-05", "name": "Interstuhl Cup Wilflingen", "category": "STR RR · Interstuhl Cup", "sex": ["U19M", "U19W"], "place": "Wilflingen"},
+    {"date": "2027-06-20", "name": "29. Hohenheimer Schlossrennen", "knownAs": "28. Hohenheimer Schloßradrennen", "category": "STR RR", "sex": ["U19M", "U19W"], "place": "Stuttgart-Plieningen"},
+    {"date": "2027-06-27", "name": "Interstuhl Cup Geislingen", "category": "STR RR · Interstuhl Cup", "sex": ["U19M", "U19W"], "place": "Balingen-Geislingen"},
+    {"date": "2027-07-01", "name": "Interstuhl Cup Deißlingen", "category": "STR RR · Interstuhl-Cup", "sex": ["U19M", "U19W"], "place": "Deißlingen"},
+    {"date": "2027-07-04", "name": "59. Radrenntag in Ebringen", "category": "STR RR · LVM Berg Elite w/m + U19 w/m", "sex": ["U19M", "U19W"], "place": "Ebringen"},
+    {"date": "2027-07-11", "name": "Interstuhl Cup Villingen", "category": "STR RR · Interstuhl Cup", "sex": ["U19M", "U19W"], "place": "Villingen-Schwenningen"},
+    {"date": "2027-07-18", "name": "Interstuhl Cup Ludwigsburg", "category": "STR RR · Interstuhl Cup", "sex": ["U19M", "U19W"], "place": "Ludwigsburg"},
+    {"date": "2027-07-18", "name": "Württembergkönig Bergzeitfahren", "knownAs": "WÜRTTEMBERG KÖNIG Bergzeitfahren", "category": "STR ZF", "sex": ["U19M", "U19W"], "place": "Stuttgart"},
+    {"date": "2027-07-24", "name": "11. Bacchus-Pokal", "category": "STR RR", "sex": ["U19M", "U19W"], "place": "Offenburg-Fessenbach"},
+    {"date": "2027-07-25", "name": "69. Radklassiker in Reute", "category": "STR RR", "sex": ["U19M", "U19W"], "place": "Reute"},
+    {"date": "2027-08-29", "name": "Deutsche Meisterschaft Einzelzeitfahren U19 + Bundesliga in Genthin", "knownAs": "35. Spee Cup in Genthin / Deutsche Meisterschaft MZF U15 m/w, U17m/w, EZF U19 m/w", "category": "DM EZF + BL (U19)", "sex": ["U19M", "U19W"], "place": "Genthin"},
+    {"date": "2027-09-11", "name": "Interstuhl Cup Nusplingen", "category": "STR RR · Interstuhl Cup", "sex": ["U19M", "U19W"], "place": "Nusplingen"},
+    {"date": "2027-09-12", "name": "Deutsche Meisterschaft Berg U19 + Bundesliga in Sebnitz", "knownAs": "Volksbank-Classics 48. Straßenradrennen Rund um Sebnitz / Deutsche Meisterschaft Berg Junioren U19 u. Rad-Bundesliga U19 / Männer", "category": "BL + DM Berg U19/Frauen", "sex": "U19M", "place": "Sebnitz"},
+    {"date": "2027-09-12", "name": "Interstuhl Cup Tieringen", "knownAs": "INTERSTUHL CUP 2026 Meßstetten-Tieringen", "category": "STR RR · Interstuhl Cup", "sex": ["U19M", "U19W"], "place": "Meßstetten-Tieringen"},
+    {"date": "2027-09-18", "name": "5. Valentin-Kegreiß-Gedächtnis-Rennen", "knownAs": "Cup der Volksbank Allgäu-Oberschwaben - 4. Valentin-Kegreiß-Gedächtnis-Rennen", "category": "STR KRIT", "sex": ["U19M", "U19W"], "place": "Leutkirch"},
+    {"date": "2027-09-19", "name": "93. Int. Thüga Radkriterium", "knownAs": "93. Int. Thüga Radkriterium um das Goldene Rad der Stadt Wangen", "category": "STR KRIT", "sex": ["U19M", "U19W"], "place": "Wangen"},
+    {"date": "2027-10-03", "name": "Kriterium 'Rund um die Kirch' in Meckenbeuren", "category": "STR KRIT", "sex": ["U19M", "U19W"], "place": "Meckenbeuren"}
+  ]
+}
