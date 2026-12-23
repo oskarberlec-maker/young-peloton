@@ -12,7 +12,7 @@ import re
 from pathlib import Path
 import time
 from urllib.parse import urlsplit
-from confirmations import dates_only, edition, identity, CALENDAR, CALENDAR_WJ
+from confirmations import dates_only, edition, identity, repair_empty_text, CALENDAR, CALENDAR_WJ
 from uci_discovery import (calendar_entries, matching_2026_edition, confirmed_uci_detail, edition_from_uci_calendar,
                            women_race_known)
 from core import canonical, Page, normalized
@@ -784,6 +784,7 @@ def run(args):
     # Races added by earlier runs under older name rules (type, non-competitive rides).
     counts['newRacesTidied'] = len(tidy_new_races(confirmed, now, history))
     counts['placesFilled'] = len(fill_places(confirmed, national_places, now, history))
+    counts['emptyTextRepaired'] = len(repair_empty_text(confirmed))
 
     # A source-wide template change should not rewrite many races at once.
     from collections import Counter
