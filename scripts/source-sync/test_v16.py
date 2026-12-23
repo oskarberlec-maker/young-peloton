@@ -1,4 +1,5 @@
 """V16: Norges Cykleforbund (EQ Timing) calendar with weekly cached event classes."""
+import pinned_season  # noqa: F401  (first: sets the season)
 import datetime as dt
 import json
 import unittest

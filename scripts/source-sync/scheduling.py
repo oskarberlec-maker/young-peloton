@@ -1,7 +1,7 @@
 """Decide which sources are checked today and which hosts are parked.
 
-Sources that can affect 2027 data are checked daily. Sources whose last full
-read found no 2027 evidence at all are revisited on a weekly rotation. Hosts
+Sources that can affect this season's data are checked daily. Sources whose last
+full read found no evidence for it at all are revisited on a weekly rotation. Hosts
 that refuse access for several consecutive days are parked and probed weekly
 instead of being re-denied (and reported as thousands of deferrals) every day.
 """
@@ -15,7 +15,7 @@ HOST_PROBE_INTERVAL_DAYS = 7
 
 
 def had_2027_evidence(record):
-    """Validated 2027 observations only; legacy hadTargetEvidence is ignored.
+    """Validated observations of this season only; legacy hadTargetEvidence is ignored.
 
     Earlier reader versions set hadTargetEvidence from 2026-era observations,
     which then kept thousands of 2026 pages permanently in review.
@@ -26,7 +26,7 @@ def had_2027_evidence(record):
 
 
 def is_cold(record, reader_version):
-    """A source whose last full read found nothing that can affect 2027 data."""
+    """A source whose last full read found nothing that can affect this season's data."""
     if not record or record.get('status') != 'ok' or record.get('readerVersion') != reader_version:
         return False
     if record.get('notModified') and not record.get('hash'):
@@ -113,7 +113,7 @@ def update_host_blocks(blocks, attempted, run_blocked, probed, today, now):
 
 # A source failing on this many consecutive checks moves to a weekly retry and
 # out of the daily review list; a source that is gone for this many checks is
-# no longer monitored at all (unless it can still matter for 2027).
+# no longer monitored at all (unless it can still matter for this season).
 FAILING_WEEKLY_AFTER_DAYS = 3
 GONE_AFTER_DAYS = 3
 _UNKNOWN_HOST = ('Name or service not known', 'nodename nor servname', 'No address associated',

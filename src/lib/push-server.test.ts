@@ -1,5 +1,5 @@
 import { beforeEach, describe,expect,it } from 'vitest';
-import { extractNew2027Confirmations,extractSavedRaceChanges,pendingForSubscription,pushMessage,validSaved2026,validSavedRaces,validateSubscription } from './push-server';
+import { extractNewConfirmations,extractSavedRaceChanges,pendingForSubscription,pushMessage,validSaved2026,validSavedRaces,validateSubscription } from './push-server';
 import type { StoredSubscription } from './push-server';
 
 const testSubscription={
@@ -41,7 +41,7 @@ describe('2026 to 2027 push notification safety',()=>{
       'uci-2027-999':{date:'2027-05-20',enddate:'2027-05-20',name:'Example Junior race',source2026Id:'BG-RACE-123',sourceUrl:'https://www.uci.org/competition-details/2027/ROA/999'},
       'uci-2027-998':{date:'2027-03-20',enddate:'2027-03-20',name:'Unlinked',source2026Id:'',sourceUrl:'https://www.uci.org/competition-details/2027/ROA/998'},
     }};
-    const events=extractNew2027Confirmations(history,published);
+    const events=extractNewConfirmations(history,published);
     expect(events.map(e=>e.id)).toEqual(['uci-2027-999']);
     const entry:StoredSubscription={
       subscription:testSubscription,saved2026Hashes:[await fingerprint('BG-RACE-123')],sent:[],
@@ -51,6 +51,22 @@ describe('2026 to 2027 push notification safety',()=>{
     expect(await pendingForSubscription({...entry,sent:['uci-2027-999']},events)).toEqual([]);
     expect(await pendingForSubscription({...entry,createdAt:'2026-11-08T08:00:00Z'},events)).toEqual([]);
     expect(await pendingForSubscription({...entry,saved2026Hashes:[await fingerprint('OTHER')]},events)).toEqual([]);
+    expect(pushMessage(events[0]!)).toMatchObject({type:'confirmed-2027',title:'Young Peloton: 2027 date confirmed'});
+  });
+  it('announces a 2028 edition to whoever saved the 2027 or the 2026 race',async()=>{
+    const race={date:'2028-05-18',enddate:'2028-05-18',name:'Example Junior race',sourceUrl:'https://www.uci.org/competition-details/2028/ROA/9'};
+    const published={confirmed2027:{'uci-2027-999':{...race,date:'2027-05-20',enddate:'2027-05-20',source2026Id:'BG-RACE-123'}},
+      confirmed2028:{'uci-2028-9':{...race,source2026Id:'uci-2027-999'}}};
+    const events=extractNewConfirmations({changes:[{raceId:'uci-2028-9',at:'2027-11-07T07:00:00Z',before:null,after:{date:'2028-05-18'}}]},published);
+    const entry=async(id:string):Promise<StoredSubscription>=>({
+      subscription:testSubscription,saved2026Hashes:[],savedRaceHashes:[await fingerprint(id)],sent:[],
+      createdAt:'2027-01-06T08:00:00Z',updatedAt:'2027-01-06T08:00:00Z',
+    });
+    for(const id of ['uci-2027-999','BG-RACE-123'])
+      expect((await pendingForSubscription(await entry(id),events)).map(x=>x.id)).toEqual(['uci-2028-9']);
+    expect(await pendingForSubscription(await entry('OTHER'),events)).toEqual([]);
+    expect(pushMessage(events[0]!)).toMatchObject({type:'confirmed-2028',title:'Young Peloton: 2028 date confirmed',body:'Example Junior race — 2028-05-18'});
+    expect(validSaved2026(['uci-2028-9'])).toBeNull();
   });
 });
 
@@ -89,6 +105,13 @@ describe('saved 2027 race change alerts',()=>{
     const legacy:StoredSubscription={subscription:testSubscription,saved2026Hashes:[],sent:[],createdAt:entry.createdAt,updatedAt:entry.updatedAt};
     expect(await pendingForSubscription(legacy,changes)).toEqual([]);
     expect(pushMessage(pending[0]!)).toMatchObject({type:'race-change',title:'Young Peloton: saved race date changed'});
+  });
+  it('announces a date change of a 2028 race',()=>{
+    const id='confirmed-2028-1234567890abcdef1234';
+    const changes=extractSavedRaceChanges(
+      {changes:[{raceId:id,at:'2028-01-10T05:00:00Z',before:{date:'2028-04-02'},after:{date:'2028-04-09'}}]},
+      {races:{[id]:{fields:{date:'2028-04-09',enddate:'2028-04-09'}}},confirmed2027:{},confirmed2028:{[id]:{name:'Junior Ronde',date:'2028-04-02',enddate:'2028-04-02'}}},'2028-01-11');
+    expect(changes.map(c=>[c.raceId,c.date,c.name])).toEqual([[id,'2028-04-09','Junior Ronde']]);
   });
   it('accepts saved 2027 IDs in the full saved list but still rejects markup',()=>{
     expect(validSavedRaces(undefined)).toEqual([]);

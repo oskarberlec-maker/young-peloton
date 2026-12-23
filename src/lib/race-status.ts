@@ -57,7 +57,7 @@ export function eligibilityStatus(race: Pick<U19Race, 'bucket'>): EligibilitySta
 
 export function dateStatus(race: Pick<U19Race, 'id' | 'date' | 'confirmation' | 'sourceUpdatedAt'>): DateStatus {
   if (!race.date || DATE_NOT_CONFIRMED.has(englishConfirmation(race.confirmation))) return 'unconfirmed';
-  if (race.sourceUpdatedAt || race.id.startsWith('confirmed-2027-')) return 'official';
-  if (race.id.startsWith('uci-2027-')) return 'uci';
+  if (race.sourceUpdatedAt || /^confirmed-20\d\d-/.test(race.id)) return 'official';
+  if (/^uci-20\d\d-/.test(race.id)) return 'uci';
   return 'listed';
 }

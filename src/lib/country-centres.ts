@@ -1,4 +1,6 @@
-/** Country-centre fallback for 2027 editions without a verified 2026 location.
+import { ARCHIVE_SEASON, seasonOf } from './season';
+
+/** Country-centre fallback for new editions without a verified location of an earlier one.
  * These are approximate map markers only, NEVER a race start location.
  * All coordinates are deliberately labelled at country precision.
  */
@@ -21,7 +23,7 @@ export function mappedRaceLocation(race: {date:string;countryCode:string;lat:num
   if (race.lat !== null && race.lon !== null && Number.isFinite(race.lat) && Number.isFinite(race.lon)) {
     return {lat:race.lat,lon:race.lon,precision:race.precision,estimated:false};
   }
-  if (race.date.startsWith('2027-')) {
+  if (seasonOf(race) !== ARCHIVE_SEASON) {
     const centre=COUNTRY_CENTRES[race.countryCode];
     if (centre) return {lat:centre[0],lon:centre[1],precision:'country',estimated:true};
   }

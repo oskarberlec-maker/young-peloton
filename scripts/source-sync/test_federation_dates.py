@@ -1,6 +1,7 @@
 """Regression layouts based on public FFC/FCI pages inspected 2026-11-12.
 2027 values below are synthetic test dates, never live race confirmations.
 """
+import pinned_season  # noqa: F401  (first: sets the season)
 import argparse
 import contextlib
 import hashlib

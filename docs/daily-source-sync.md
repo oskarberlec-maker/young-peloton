@@ -598,3 +598,42 @@ have no reader. Serbia has published a proposal and Greece a draft; both wait
 for the final calendar. No 2027 road calendar was found for Bosnia and
 Herzegovina, Montenegro, Albania and Kosovo; Bulgaria and North Macedonia are
 read already but have not entered 2027 road races.
+
+## Season change (21 December 2026)
+
+The reader and the website move to the next season by themselves, without a
+change to the code. What still needs a person is listed below.
+
+| From | What changes |
+| --- | --- |
+| 1 November | the reader looks for the next season (`season.py`); the website offers it in the season list and labels the finished one as an archive |
+| 1 December | the calendar opens with the new season (`src/lib/season.ts`), unless no race of it is published yet |
+
+**Data.** Every season has its own table in `overrides.json`: `confirmed2027`,
+`confirmed2028`, … with IDs `uci-2028-*` and `confirmed-2028-*`. Tables of
+finished seasons are no longer changed and stay on the website. A race of the
+finished season is the previous edition of its next one; `source2026Id` holds
+the ID of that previous edition in every season. A race may skip a season.
+
+**State.** On the first run of a season the evidence of the old one is dropped
+and every source is read again. Hosts that refuse access and pages that no
+longer exist stay known.
+
+**Stored names** from the first season (`had2027Evidence`,
+`needs_reader_2027`, `pdf_2027_review`, `calendarVerified2027`, …) are kept.
+They mean "the season being read"; `targetYear` in `status.json` names it.
+
+**Federations that have not published yet.** An empty calendar, a redirect to
+the previous season or a list with dates of an earlier season (FCI) counts as
+"not yet published". The Belgian calendar follows the Google sheet its own
+page names.
+
+**Still by hand.** Calendars published only as a PDF have to be transcribed
+each season: `data/bawue-calendar-<year>.json`, and
+`data/belgian-calendar-<year>.json` if the Belgian feed is late. The report
+lists such a PDF as `pdf_2027_review`. A federation that redesigns its site
+needs a new reader, as in any season.
+
+**Tests.** The fixtures are pages of 2027, so every `test_*.py` first imports
+`pinned_season`. `season_2028.py` runs the reader one season later in its own
+process. To read another season by hand, set `YP_SEASON=2028`.

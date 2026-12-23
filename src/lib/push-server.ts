@@ -1,5 +1,6 @@
 import { del, get, list, put } from '@vercel/blob';
 import { buildPushPayload, type PushSubscription as WebPushSubscription } from '@block65/webcrypto-web-push';
+import { ARCHIVE_SEASON, confirmedEditions, earlierEditions, seasonOf, seasonOfId } from './season';
 import { UCI_2027_RACES } from './uci-2027';
 
 export type StoredSubscription = {
@@ -8,7 +9,7 @@ export type StoredSubscription = {
   updatedAt: string;
   sent: string[];
   saved2026Hashes: string[];
-  /** Fingerprints of every saved race ID (2026 and 2027); absent on older subscriptions. */
+  /** Fingerprints of every saved race ID (all seasons); absent on older subscriptions. */
   savedRaceHashes?: string[];
 };
 
@@ -20,12 +21,11 @@ const bodyHeaders = { 'Content-Type':'application/json', 'Cache-Control':'no-sto
 export function validSaved2026(input: unknown): string[] | null {
   if (!Array.isArray(input) || input.length > 500 || input.some(id =>
     typeof id !== 'string' || id.length < 2 || id.length > 160 ||
-    /[<>\\/\u0000-\u001f]/.test(id) || id.startsWith('uci-2027-') ||
-    id.startsWith('confirmed-2027-'))) return null;
+    /[<>\\/\u0000-\u001f]/.test(id) || seasonOfId(id) !== ARCHIVE_SEASON)) return null;
   return [...new Set(input as string[])];
 }
 
-/** Every saved race ID, including 2027 editions, for date-change and cancellation alerts. */
+/** Every saved race ID, including later editions, for date-change and cancellation alerts. */
 export function validSavedRaces(input: unknown): string[] | null {
   if (input === undefined) return [];
   if (!Array.isArray(input) || input.length > 500 || input.some(id =>
@@ -132,12 +132,16 @@ export async function saveUpdatedSubscription(path: string, entry: StoredSubscri
 export type PublishedConfirmation = {
   id:string; source2026Id:string; name:string; date:string; enddate:string;
   at:string;
+  /** Every known earlier edition: whoever saved the 2026 race also hears about 2028. */
+  earlierIds:string[];
 };
-export function extractNew2027Confirmations(history: unknown, published: unknown): PublishedConfirmation[] {
+type Editions = Record<string,Record<string,unknown>|undefined>;
+/** Newly published editions of known races, in every season of the feed. */
+export function extractNewConfirmations(history: unknown, published: unknown): PublishedConfirmation[] {
   if (!history || typeof history !== 'object' || !published || typeof published !== 'object') return [];
   const h = history as {changes?:unknown};
-  const p = published as {confirmed2027?: Record<string,Record<string,unknown>>};
-  if (!Array.isArray(h.changes) || !p.confirmed2027 || typeof p.confirmed2027 !== 'object') return [];
+  const editions = confirmedEditions(published) as Editions | null;
+  if (!Array.isArray(h.changes) || !editions) return [];
   const found=new Map<string,PublishedConfirmation>();
   for(const item of h.changes) {
     if (!item || typeof item !== 'object')continue;
@@ -146,18 +150,17 @@ export function extractNew2027Confirmations(history: unknown, published: unknown
     if (r['before'] !== null || !after || typeof after !== 'object')continue;
     const id=r['raceId'];
     if (typeof id !== 'string' || typeof r['at'] !== 'string' || !Number.isFinite(Date.parse(r['at'])))continue;
-    const current=p.confirmed2027[id];
+    const current=editions[id];
     if (!current || typeof current['source2026Id'] !== 'string' || !current['source2026Id'])continue;
     const date=current['date'],enddate=current['enddate'],name=current['name'];
-    if (typeof date!=='string'||!/^2027-\d\d-\d\d$/.test(date)||
-      typeof enddate!=='string'||!/^2027-\d\d-\d\d$/.test(enddate)||
+    if (!isoDate(date) || !isoDate(enddate) ||
       typeof name!=='string'|| !name || !/^https:\/\//.test(String(current['sourceUrl']||'')))continue;
     found.set(id,{id,source2026Id:current['source2026Id'],name:name.slice(0,160),
-      date,enddate,at:r['at']});
+      date,enddate,at:r['at'],earlierIds:earlierEditions(editions,id)});
   }
   return [...found.values()].sort((a,b)=>a.at.localeCompare(b.at));
 }
-/** A verified date change or cancellation of a saved upcoming 2027 race. */
+/** A verified date change or cancellation of a saved upcoming race. */
 export type SavedRaceChange = {
   kind:'change'; id:string; raceId:string; name:string; date:string; enddate:string;
   cancelled:boolean; at:string;
@@ -166,13 +169,14 @@ export type PushEvent = PublishedConfirmation | SavedRaceChange;
 const isChange = (event: PushEvent): event is SavedRaceChange => 'kind' in event && event.kind === 'change';
 const isoDate = (value: unknown): value is string => typeof value === 'string' && /^\d{4}-\d\d-\d\d$/.test(value);
 
-/** Date changes and cancellations of 2027 races that are still published and not yet over. */
+/** Date changes and cancellations of races that are still published and not yet over; the archive never changes. */
 export function extractSavedRaceChanges(history: unknown, published: unknown, today: string): SavedRaceChange[] {
   if (!history || typeof history !== 'object' || !published || typeof published !== 'object') return [];
   const h = history as {changes?:unknown};
-  const p = published as {races?:Record<string,{fields?:Record<string,unknown>}>;confirmed2027?:Record<string,Record<string,unknown>>};
+  const p = published as {races?:Record<string,{fields?:Record<string,unknown>}>};
   if (!Array.isArray(h.changes) || !p.races || typeof p.races !== 'object') return [];
   const bundled = new Map<string,Record<string,unknown>>(UCI_2027_RACES.map(r => [r.id, r as unknown as Record<string,unknown>] as [string, Record<string,unknown>]));
+  const editions = confirmedEditions(published) as Editions | null;
   const found = new Map<string,SavedRaceChange>();
   for (const item of h.changes) {
     if (!item || typeof item !== 'object') continue;
@@ -183,11 +187,11 @@ export function extractSavedRaceChanges(history: unknown, published: unknown, to
     // Only announce what is still published: a later rollback removes the override.
     const current = p.races[raceId]?.fields;
     if (!current || typeof current !== 'object') continue;
-    const base = bundled.get(raceId) ?? p.confirmed2027?.[raceId];
+    const base = bundled.get(raceId) ?? editions?.[raceId];
     const name = base?.['name'];
     const date = isoDate(current['date']) ? current['date'] : base?.['date'];
     const enddate = isoDate(current['enddate']) ? current['enddate'] : (base?.['enddate'] ?? date);
-    if (typeof name !== 'string' || !name || !isoDate(date) || !isoDate(enddate) || !date.startsWith('2027-')) continue;
+    if (typeof name !== 'string' || !name || !isoDate(date) || !isoDate(enddate) || seasonOf({date}) === ARCHIVE_SEASON) continue;
     const cancelled = after['state'] === 'cancelled' && current['state'] === 'cancelled';
     const dateChanged = isoDate(after['date']) || isoDate(after['enddate']);
     if ((!cancelled && !dateChanged) || enddate < today) continue;
@@ -204,15 +208,17 @@ export async function pendingForSubscription<T extends PushEvent>(entry: StoredS
   const result: T[]=[];
   for(const event of events) {
     if (Date.parse(event.at)<=since || sent.has(event.id)) continue;
-    const watchId = isChange(event) ? event.raceId : (event as PublishedConfirmation).source2026Id;
-    if (watched.has(await hash2026Id(watchId))) result.push(event);
+    for (const id of isChange(event) ? [event.raceId] : (event as PublishedConfirmation).earlierIds) {
+      if (watched.has(await hash2026Id(id))) { result.push(event); break; }
+    }
   }
   return result;
 }
 
 export function pushMessage(event: PushEvent) {
   const range = event.date + (event.enddate !== event.date ? ' to ' + event.enddate : '');
-  if (!isChange(event)) return {type:'confirmed-2027', title:'Young Peloton: 2027 date confirmed',
+  const season = seasonOf(event);
+  if (!isChange(event)) return {type:`confirmed-${season}`, title:`Young Peloton: ${season} date confirmed`,
     body:event.name+' — '+range, raceId:event.id, source2026Id:event.source2026Id};
   return {type:'race-change', raceId:event.raceId,
     title:event.cancelled ? 'Young Peloton: saved race cancelled' : 'Young Peloton: saved race date changed',

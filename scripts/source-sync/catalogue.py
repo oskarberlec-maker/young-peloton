@@ -9,6 +9,7 @@ import json
 import re
 from collections import defaultdict
 from core import canonical
+from season import ARCHIVE_YEAR
 from urllib.parse import urlsplit, urlunsplit, parse_qs
 from pathlib import Path
 
@@ -103,7 +104,7 @@ def official_event_key(url):
         rid = parse_qs(p.query).get('raceid', [''])[0]
         return ('IT', rid) if re.fullmatch(r'\d{1,20}', rid) else None
     if p.hostname == 'competitions.ffc.fr':
-        match = re.search(r'/2026/([A-Za-z0-9-]{4,40})/', p.path)
+        match = re.search(rf'/{ARCHIVE_YEAR}/([A-Za-z0-9-]{{4,40}})/', p.path)
         return ('FR', match[1]) if match else None
     if p.hostname == 'mijn.knwu.nl':
         match = re.fullmatch(r'/calendar/races/(\d+)/?', p.path)
@@ -123,7 +124,7 @@ def linked_source_catalogue(races):
     anchors = defaultdict(set)
     stable = defaultdict(set)
     for race in races:
-        if race['date'].startswith('2027-') or race.get('state') == 'merged' or race.get('duplicate'):
+        if race['date'][:4] > str(ARCHIVE_YEAR) or race.get('state') == 'merged' or race.get('duplicate'):
             continue
         try:
             if race.get('sourceUrl'):

@@ -8,6 +8,7 @@ import { raceCategory, raceConfirmation, raceLevelText, raceNote, racePlace, rac
 import { displayRaceName } from '@/lib/race-name';
 import { RaceStatusBadges } from '@/components/RaceStatusBadges';
 import { getRaceLevel } from '@/lib/race-level';
+import { ARCHIVE_SEASON, forSeason, openingSeason, seasonOf, seasonOfId } from '@/lib/season';
 import { RaceSourceLinks } from '@/components/ui/RaceSourceLinks';
 import { RaceEntryGuide } from '@/components/RaceEntryGuide';
 import { SiteHeader } from '@/components/SiteHeader';
@@ -41,7 +42,7 @@ const COPY: Translations<Copy> = {
     eligibility: 'U19 eligibility', notConfirmed: 'Not confirmed', category: 'Category', discipline: 'Discipline', level: 'Race level', evidence: 'Evidence',
     lastCorrection: 'Last automatic correction', changeSource: 'Verified change source', status: 'Event status', cancelled: 'Cancelled', merged: 'Merged / archived', listed: 'Listed (not necessarily held)', duplicate: 'duplicate source entry',
     checkTitle: 'Before you register', checkOrganiser: 'Confirm the date, eligibility and registration with the organiser.', checkListed: 'Being listed does not guarantee U19 eligibility or that the race takes place.', checkUnverified: 'Entry deadline, distance, elevation and start location are not verified here.',
-    levelUci: 'The 2027 competition level comes from the official UCI junior calendar.', levelConfirmed: 'The official source confirms the 2027 date; the 2027 level is not yet verified.', level2026: 'Competition levels come from the 2026 Young Peloton race-classification workbook.',
+    levelUci: 'The {season} competition level comes from the official UCI junior calendar.', levelConfirmed: 'The official source confirms the {season} date; the {season} level is not yet verified.', level2026: 'Competition levels come from the 2026 Young Peloton race-classification workbook.',
     officialSource: 'Official source', eligibilityEvidence: 'U19 eligibility evidence',
     guideTitle: 'Technical guide & registration', guideText: 'Links are labelled by destination where recognisable. Some lead to a calendar or portal rather than a race document.', report: 'Report incorrect information (with evidence link)', dateUnconfirmed: 'Date unconfirmed',
     metaFallback: 'Dates, category, status and official source for a European U19 cycling race.', metaSuffix: 'U19 cycling race',
@@ -53,7 +54,7 @@ const COPY: Translations<Copy> = {
     eligibility: 'Primernost za U19', notConfirmed: 'Ni potrjeno', category: 'Kategorija', discipline: 'Disciplina', level: 'Raven dirke', evidence: 'Dokaz',
     lastCorrection: 'Zadnji samodejni popravek', changeSource: 'Vir preverjene spremembe', status: 'Stanje dirke', cancelled: 'Odpovedana', merged: 'Združena / arhivirana', listed: 'Na seznamu (izvedba ni zagotovljena)', duplicate: 'podvojen zapis',
     checkTitle: 'Pred prijavo', checkOrganiser: 'Datum, primernost in prijavo preveri pri organizatorju.', checkListed: 'Vpis na seznam ne zagotavlja primernosti za U19 ali izvedbe dirke.', checkUnverified: 'Rok prijave, dolžina, višinci in start tu niso preverjeni.',
-    levelUci: 'Raven tekmovanja za 2027 je iz uradnega UCI mladinskega koledarja.', levelConfirmed: 'Uradni vir potrjuje datum za 2027; raven za 2027 še ni preverjena.', level2026: 'Ravni tekmovanj so iz klasifikacije dirk Young Peloton 2026.',
+    levelUci: 'Raven tekmovanja za {season} je iz uradnega UCI mladinskega koledarja.', levelConfirmed: 'Uradni vir potrjuje datum za {season}; raven za {season} še ni preverjena.', level2026: 'Ravni tekmovanj so iz klasifikacije dirk Young Peloton 2026.',
     officialSource: 'Uradni vir', eligibilityEvidence: 'Dokaz o primernosti za U19',
     guideTitle: 'Tehnični vodnik in prijava', guideText: 'Povezave so označene po cilju, kjer je to mogoče. Nekatere vodijo na koledar ali portal namesto na dokument dirke.', report: 'Prijavi napačen podatek (s povezavo na dokaz)', dateUnconfirmed: 'Datum ni potrjen',
     metaFallback: 'Datumi, kategorija, stanje in uradni vir evropske kolesarske dirke U19.', metaSuffix: 'kolesarska dirka U19',
@@ -65,7 +66,7 @@ const COPY: Translations<Copy> = {
     eligibility: 'Idoneità U19', notConfirmed: 'Non confermata', category: 'Categoria', discipline: 'Disciplina', level: 'Livello', evidence: 'Fonte',
     lastCorrection: 'Ultima correzione automatica', changeSource: 'Fonte della modifica', status: 'Stato', cancelled: 'Annullata', merged: 'Unita / archiviata', listed: 'In elenco (svolgimento non garantito)', duplicate: 'record duplicato',
     checkTitle: 'Prima di iscriverti', checkOrganiser: 'Conferma data, idoneità e iscrizione con l’organizzatore.', checkListed: 'Essere in elenco non garantisce l’idoneità U19 né lo svolgimento della gara.', checkUnverified: 'Scadenza d’iscrizione, distanza, dislivello e partenza non sono verificati qui.',
-    levelUci: 'Il livello 2027 proviene dal calendario UCI juniores ufficiale.', levelConfirmed: 'La fonte ufficiale conferma la data 2027; il livello 2027 non è ancora verificato.', level2026: 'I livelli provengono dalla classificazione gare Young Peloton 2026.',
+    levelUci: 'Il livello {season} proviene dal calendario UCI juniores ufficiale.', levelConfirmed: 'La fonte ufficiale conferma la data {season}; il livello {season} non è ancora verificato.', level2026: 'I livelli provengono dalla classificazione gare Young Peloton 2026.',
     officialSource: 'Fonte ufficiale', eligibilityEvidence: 'Prova di idoneità U19',
     guideTitle: 'Guida tecnica e iscrizione', guideText: 'I link sono indicati per destinazione quando riconoscibile. Alcuni portano a un calendario o portale anziché a un documento di gara.', report: 'Segnala un’informazione errata (con link alla prova)', dateUnconfirmed: 'Data non confermata',
     metaFallback: 'Date, categoria, stato e fonte ufficiale di una gara ciclistica europea U19.', metaSuffix: 'gara ciclistica U19',
@@ -77,7 +78,7 @@ const COPY: Translations<Copy> = {
     eligibility: 'U19-Berechtigung', notConfirmed: 'Nicht bestätigt', category: 'Kategorie', discipline: 'Disziplin', level: 'Rennniveau', evidence: 'Nachweis',
     lastCorrection: 'Letzte automatische Korrektur', changeSource: 'Quelle der Änderung', status: 'Status', cancelled: 'Abgesagt', merged: 'Zusammengeführt / archiviert', listed: 'Gelistet (Austragung nicht garantiert)', duplicate: 'doppelter Quelleintrag',
     checkTitle: 'Vor der Anmeldung', checkOrganiser: 'Datum, Berechtigung und Anmeldung beim Veranstalter bestätigen.', checkListed: 'Ein Eintrag garantiert weder die U19-Berechtigung noch die Austragung.', checkUnverified: 'Meldeschluss, Distanz, Höhenmeter und Startort sind hier nicht geprüft.',
-    levelUci: 'Das Niveau 2027 stammt aus dem offiziellen UCI-Juniorenkalender.', levelConfirmed: 'Die offizielle Quelle bestätigt den Termin 2027; das Niveau 2027 ist noch nicht geprüft.', level2026: 'Die Niveaus stammen aus der Young-Peloton-Rennklassifizierung 2026.',
+    levelUci: 'Das Niveau {season} stammt aus dem offiziellen UCI-Juniorenkalender.', levelConfirmed: 'Die offizielle Quelle bestätigt den Termin {season}; das Niveau {season} ist noch nicht geprüft.', level2026: 'Die Niveaus stammen aus der Young-Peloton-Rennklassifizierung 2026.',
     officialSource: 'Offizielle Quelle', eligibilityEvidence: 'Nachweis der U19-Berechtigung',
     guideTitle: 'Technischer Leitfaden & Anmeldung', guideText: 'Links sind nach Ziel beschriftet, soweit erkennbar. Manche führen zu einem Kalender oder Portal statt zu einem Renndokument.', report: 'Falsche Information melden (mit Nachweis-Link)', dateUnconfirmed: 'Datum nicht bestätigt',
     metaFallback: 'Termine, Kategorie, Status und offizielle Quelle eines europäischen U19-Radrennens.', metaSuffix: 'U19-Radrennen',
@@ -89,14 +90,13 @@ const COPY: Translations<Copy> = {
     eligibility: 'Éligibilité U19', notConfirmed: 'Non confirmée', category: 'Catégorie', discipline: 'Discipline', level: 'Niveau', evidence: 'Preuve',
     lastCorrection: 'Dernière correction automatique', changeSource: 'Source de la modification', status: 'Statut', cancelled: 'Annulée', merged: 'Fusionnée / archivée', listed: 'Listée (tenue non garantie)', duplicate: 'fiche en double',
     checkTitle: 'Avant de t’inscrire', checkOrganiser: 'Confirme la date, l’éligibilité et l’inscription auprès de l’organisateur.', checkListed: 'Figurer dans la liste ne garantit ni l’éligibilité U19 ni la tenue de la course.', checkUnverified: 'Clôture des inscriptions, distance, dénivelé et lieu de départ ne sont pas vérifiés ici.',
-    levelUci: 'Le niveau 2027 provient du calendrier UCI juniors officiel.', levelConfirmed: 'La source officielle confirme la date 2027 ; le niveau 2027 n’est pas encore vérifié.', level2026: 'Les niveaux proviennent de la classification des courses Young Peloton 2026.',
+    levelUci: 'Le niveau {season} provient du calendrier UCI juniors officiel.', levelConfirmed: 'La source officielle confirme la date {season} ; le niveau {season} n’est pas encore vérifié.', level2026: 'Les niveaux proviennent de la classification des courses Young Peloton 2026.',
     officialSource: 'Source officielle', eligibilityEvidence: 'Preuve d’éligibilité U19',
     guideTitle: 'Guide technique & inscription', guideText: 'Les liens sont libellés selon leur destination lorsque c’est possible. Certains mènent à un calendrier ou un portail plutôt qu’à un document de course.', report: 'Signaler une information erronée (avec lien de preuve)', dateUnconfirmed: 'Date non confirmée',
     metaFallback: 'Dates, catégorie, statut et source officielle d’une course cycliste européenne U19.', metaSuffix: 'course cycliste U19',
   },
 };
 
-const raceYear = (race: U19Race) => (race.date.startsWith('2027-') ? 2027 : 2026);
 
 /** schema.org SportsEvent so search engines can show the race as an event. */
 function eventJsonLd(race: U19Race, url: string) {
@@ -183,7 +183,8 @@ function RacePage() {
   const { returnTo } = Route.useSearch();
   const { lang, locale } = useLang();
   const t = COPY[lang];
-  const calendarUrl = returnTo || ((raceId.startsWith('uci-2027-') || raceId.startsWith('confirmed-2027-')) ? '/' : '/?year=2026');
+  const season = seasonOfId(raceId);
+  const calendarUrl = returnTo || (season === openingSeason() ? '/' : `/?year=${season}`);
   const backUrl = /[?&]lang=/.test(calendarUrl) ? calendarUrl : withLang(calendarUrl, lang);
   const [race, setRace] = useState<U19Race | null>(data.race);
   const [loading, setLoading] = useState(data.failed);
@@ -218,7 +219,7 @@ function RacePage() {
         <p className="text-lg text-slate-700">{racePlace(race.place, lang)} · {countryLabel(race.countryCode, race.country, lang)}</p>
         <RaceStatusBadges race={race} />
         <div className="flex flex-wrap items-center gap-3">
-          <button type="button" className="inline-flex items-center gap-2 rounded-md border px-4 py-2 text-sm font-semibold hover:bg-slate-50" aria-pressed={saved.includes(race.id)} onClick={() => void toggle(race.id, raceYear(race), race)}><Bookmark size={16} />{saved.includes(race.id) ? t.saved : t.save}</button>
+          <button type="button" className="inline-flex items-center gap-2 rounded-md border px-4 py-2 text-sm font-semibold hover:bg-slate-50" aria-pressed={saved.includes(race.id)} onClick={() => void toggle(race.id, seasonOf(race), race)}><Bookmark size={16} />{saved.includes(race.id) ? t.saved : t.save}</button>
           <Link to="/season" search={langSearch(lang)} className="text-sm text-sky-700 underline">{t.viewSaved}</Link>
         </div>
         {saveError && <p role="alert" className="text-sm text-red-700">{tr(saveError, lang)}</p>}
@@ -236,12 +237,12 @@ function RacePage() {
           <div><dt className="text-sm text-muted-foreground">{t.dates}</dt><dd>{date(race.date)}{race.enddate && race.enddate !== race.date ? ' – ' + date(race.enddate) : ''}</dd></div>
           <div><dt className="text-sm text-muted-foreground">{t.location}</dt><dd>{racePlace(race.place, lang)} · {countryLabel(race.countryCode, race.country, lang)}</dd>
             <p className="mt-1 text-xs text-muted-foreground">{t.mapPosition(race.lat != null && race.lon != null ? `${Number(race.lat).toFixed(4)}, ${Number(race.lon).toFixed(4)} (${race.precision ? tr(race.precision, lang) : t.approximate})` : t.notEstablished)}</p>
-            <a className="text-sm text-sky-700 underline" href={withLang(raceMapUrl(race.id, raceYear(race), calendarUrl), lang)}>{t.onMap}</a></div>
+            <a className="text-sm text-sky-700 underline" href={withLang(raceMapUrl(race.id, seasonOf(race), calendarUrl), lang)}>{t.onMap}</a></div>
           <div><dt className="text-sm text-muted-foreground">{t.eligibility}</dt><dd>{raceConfirmation(race.confirmation, lang) || t.notConfirmed}</dd></div>
           <div><dt className="text-sm text-muted-foreground">{t.category}</dt><dd>{raceCategory(race.sex, lang)}</dd></div>
           <div><dt className="text-sm text-muted-foreground">{t.discipline}</dt><dd>{raceType(race.type, lang)}</dd></div>
           <div><dt className="text-sm text-muted-foreground">{t.level}</dt><dd className="font-semibold">{level.label}</dd><p className="mt-1 text-sm text-muted-foreground">{level.subtype}</p>
-            <p className="mt-1 text-xs text-muted-foreground"><strong>{t.evidence}:</strong> {race.id.startsWith('uci-2027-') ? t.levelUci : race.id.startsWith('confirmed-2027-') ? t.levelConfirmed : t.level2026} {level.method} — {level.basis}</p></div>
+            <p className="mt-1 text-xs text-muted-foreground"><strong>{t.evidence}:</strong> {season === ARCHIVE_SEASON ? t.level2026 : forSeason(race.id.startsWith('uci-') ? t.levelUci : t.levelConfirmed, season)} {level.method} — {level.basis}</p></div>
           {race.sourceUpdatedAt && <div><dt className="text-sm text-muted-foreground">{t.lastCorrection}</dt><dd>{new Date(race.sourceUpdatedAt).toLocaleString(locale)}</dd>{safeUrl(race.updateSourceUrl) && <a className="text-sky-700 underline" href={race.updateSourceUrl} target="_blank" rel="noopener noreferrer">{t.changeSource}</a>}</div>}
           <div><dt className="text-sm text-muted-foreground">{t.status}</dt><dd>{race.state === 'cancelled' ? t.cancelled : race.state === 'merged' ? t.merged : race.state === 'active' ? t.listed : race.state}{race.duplicate ? ' · ' + t.duplicate : ''}</dd><p className="mt-1 text-sm">{raceNote(race.status, lang)}</p></div>
         </dl>

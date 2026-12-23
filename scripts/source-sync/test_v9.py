@@ -1,4 +1,5 @@
 """Regression cases for real FFC codes and event-scoped category metadata."""
+import pinned_season  # noqa: F401  (first: sets the season)
 import unittest
 from pathlib import Path
 from core import Page

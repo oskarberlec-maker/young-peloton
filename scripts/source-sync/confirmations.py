@@ -1,13 +1,15 @@
-"""Confirm only explicit 2027 dates for races already known to Young Peloton."""
+"""Confirm only explicit dates of the reader's season for races already known to Young Peloton."""
 import hashlib
 import re
 from urllib.parse import urlsplit, parse_qs
 from federation_calendar import federation_category
+import season
 from core import Page, extract, normalized, uci_dates, validate, walk_events, event_context
 
-YEAR = '2027'
-CALENDAR = 'https://www.uci.org/api/calendar/upcoming?discipline=ROA&raceCategory=MJ&seasonId=100471&year=2027'
-CALENDAR_WJ = 'https://www.uci.org/api/calendar/upcoming?discipline=ROA&raceCategory=WJ&seasonId=100471&year=2027'
+YEAR = str(season.YEAR)
+# The UCI answers with every upcoming junior race, whatever year is asked for.
+CALENDAR = f'https://www.uci.org/api/calendar/upcoming?discipline=ROA&raceCategory=MJ&seasonId=100471&year={YEAR}'
+CALENDAR_WJ = f'https://www.uci.org/api/calendar/upcoming?discipline=ROA&raceCategory=WJ&seasonId=100471&year={YEAR}'
 
 def identity(race):
     return (normalized(race['name']), race.get('countryCode', ''), {'M':'U19M', 'Ž':'U19W'}.get(race.get('sex'), race.get('sex', '')))
@@ -25,8 +27,8 @@ def dates_only(body, content_type, race, url, page=None, linked_edition=False):
         return {'fields': {k: verified[k] for k in ('date', 'enddate')},
                 'adapter': 'ffc-calendar-and-detail-v1', 'confidence': 'exact'}
     # The placeholder selects the reader's season; it is never published.
-    target = {**race, 'date': '2027-01-01', 'enddate': '2027-01-01' if race['date'] and race['date'] == race['enddate'] else '2027-01-02'}
-    target['id'] = race['id'] if race['id'].startswith('uci-2027-') else race.get('source2026Id', race['id'])
+    target = {**race, 'date': f'{YEAR}-01-01', 'enddate': f'{YEAR}-01-01' if race['date'] and race['date'] == race['enddate'] else f'{YEAR}-01-02'}
+    target['id'] = race['id'] if race['id'].startswith(season.UCI_ID) else race.get('source2026Id', race['id'])
     # Federation IDs can change each season. Only an explicitly linked official
     # edition with the exact known event heading can supply its new ID.
     if linked_edition and 'html' in content_type:
@@ -85,11 +87,14 @@ def repair_empty_text(confirmed):
 
 
 def edition(race, fields, url, now, uci_id=None):
-    rid = uci_id or 'confirmed-2027-' + hashlib.sha256('|'.join(identity(race)).encode()).hexdigest()[:20]
-    return {**race, **empty_text(race), **fields, 'id': rid, 'source2026Id': race.get('source2026Id', race['id']),
+    rid = uci_id or f'confirmed-{YEAR}-' + hashlib.sha256('|'.join(identity(race)).encode()).hexdigest()[:20]
+    # A race of an earlier season is itself the previous edition; a race new this season has none.
+    earlier = str(race.get('date') or YEAR)[:4] < YEAR
+    return {**race, **empty_text(race), **fields, 'id': rid,
+            'source2026Id': race['id'] if earlier else race.get('source2026Id', race['id']),
             'sourceUrl': url, 'proofUrl': url, 'resultUrl': '', 'bucket': 'confirmed',
             'state': 'active', 'duplicate': 0, 'sourceUpdatedAt': now, 'updateSourceUrl': url,
-            'status': '2027 dates explicitly published by the official source.',
+            'status': f'{YEAR} dates explicitly published by the official source.',
             # A date confirmation does not confirm a new season's classification.
             'levelSymbol': '9' if uci_id else 'A', 'liveLevel': 'uci' if uci_id else None}
 
@@ -105,7 +110,7 @@ def calendar_candidates(payload, races):
         for day in month['items']:
             for event in day['items']:
                 path = event.get('detailsLink', {}).get('url', '')
-                if event.get('continentCode') != 'EUR' or not re.fullmatch(r'/competition-details/2027/ROA/\d+', path) or path in seen:
+                if event.get('continentCode') != 'EUR' or not re.fullmatch(rf'/competition-details/{YEAR}/ROA/\d+', path) or path in seen:
                     continue
                 seen.add(path)
                 try:
@@ -119,4 +124,4 @@ def calendar_candidates(payload, races):
                 if not matches or len({identity(r) for r in matches}) != 1:
                     continue
                 race = next((r for r in matches if r['date'].startswith(YEAR)), matches[0])
-                yield race, 'https://www.uci.org' + path, 'uci-2027-' + path.rsplit('/', 1)[1]
+                yield race, 'https://www.uci.org' + path, season.UCI_ID + path.rsplit('/', 1)[1]

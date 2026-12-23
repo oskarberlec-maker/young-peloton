@@ -1,4 +1,5 @@
 """Regression tests for real V6 reporting failures and FFC event markup."""
+import pinned_season  # noqa: F401  (first: sets the season)
 import argparse
 import contextlib
 import io

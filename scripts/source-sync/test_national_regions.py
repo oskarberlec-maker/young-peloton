@@ -1,4 +1,5 @@
 """Spanish regional, Swiss, Belgian and Estonian calendars (layouts checked 2026-12-10)."""
+import pinned_season  # noqa: F401  (first: sets the season)
 import json
 import unittest
 

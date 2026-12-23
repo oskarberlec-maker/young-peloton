@@ -1,3 +1,4 @@
+import { ARCHIVE_SEASON, seasonOfId } from './season';
 import { readLocalSavedIds } from './season-storage';
 
 type PushConfig = { enabled:boolean;publicKey:string|null };
@@ -20,8 +21,7 @@ async function config():Promise<PushConfig> {
   return data;
 }
 function saved2026():string[] {
-  return readLocalSavedIds().filter(id=>
-    !id.startsWith('uci-2027-') && !id.startsWith('confirmed-2027-'));
+  return readLocalSavedIds().filter(id=>seasonOfId(id)===ARCHIVE_SEASON);
 }
 export async function devicePushStatus():Promise<PushStatus> {
   if(!supported())return {supported:false,subscribed:false,permission:'unsupported'};

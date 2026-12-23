@@ -30,7 +30,7 @@ export function PushNotificationPanel({savedCount}:{savedCount:number}) {
         setMessage(t('Push alerts have been turned off on this device.'));
       }else{
         await enableDevicePush();
-        setMessage(t('Enabled! You will be alerted when a saved 2026 race gets a verified 2027 date, or when a saved 2027 race changes date or is cancelled.'));
+        setMessage(t('Enabled! You will be alerted when a saved race gets a verified date for the next season, or when a saved race changes date or is cancelled.'));
       }
     }catch(error){
       setMessage(error instanceof Error?t(error.message):t('Notifications could not be enabled.'));
@@ -45,7 +45,7 @@ export function PushNotificationPanel({savedCount}:{savedCount:number}) {
       <div className="max-w-2xl">
         <h2 className="flex items-center gap-2 text-lg font-bold"><BellRing size={19}/> {t('Push alerts for your saved races')}</h2>
         <p className="mt-2 text-sm text-slate-700">
-          {t('Save races, then enable alerts. This device is notified—even when the app is closed—when a saved 2026 race gets a verified 2027 date, or when a saved 2027 race changes date or is cancelled according to its official source.')}
+          {t('Save races, then enable alerts. This device is notified—even when the app is closed—when a saved race gets a verified date for the next season, or when a saved race changes date or is cancelled according to its official source.')}
         </p>
         <p className="mt-2 text-sm font-semibold text-slate-900">
           {checking?t('Checking notification support…'):status.subscribed?t('Push notifications enabled'):t('Push notifications off')}

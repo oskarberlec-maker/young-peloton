@@ -1,9 +1,11 @@
 import { describe,it,expect } from 'vitest';
-import { applySourceUpdates, mergeConfirmed2027, sameEvent } from './source-updates';
+import { applySourceUpdates, mergeConfirmed, sameEvent } from './source-updates';
 import { UCI_2027_RACES } from './uci-2027';
 import ffcFeed from '../../scripts/source-sync/data/fixtures/ffc/expected-feed.json';
 import { getRaceLevel } from './race-level';
+import type { U19Race } from './u19-data';
 const race = UCI_2027_RACES[0]!;
+const mergeConfirmed2027 = (races: U19Race[], feed: unknown) => mergeConfirmed(races, feed, 2027);
 const payload = (fields: Record<string,unknown>) => ({schemaVersion:1,races:{[race.id]:{fields,updatedAt:'2026-10-28T05:00:00Z',sourceUrl:race.sourceUrl,adapter:'uci-competition-v1'}}});
 describe('verified source overlays',()=>{
  it('updates exact IDs without adding duplicates or mutating the snapshot',()=>{
@@ -69,6 +71,23 @@ describe('confirmed 2027 editions',()=>{
   expect(mergeConfirmed2027([],{schemaVersion:1,confirmed2027:{[open.id]:{...open,openRace:'yes'}}})).toHaveLength(0);
   expect(mergeConfirmed2027([],{schemaVersion:1,confirmed2027:{[open.id]:{...open,openRace:2}}})[0]!.openRace).toBe(2);
   expect(mergeConfirmed2027([],{schemaVersion:1,confirmed2027:{[open.id]:{...open,openRace:3}}})).toHaveLength(0);
+ });
+});
+
+describe('a later season',()=>{
+ const last={...race,id:'confirmed-2027-1234567890abcdef1234',source2026Id:'old-id',sourceUpdatedAt:'2026-11-01T00:00:00Z'};
+ const next={...last,id:'confirmed-2028-1234567890abcdef1234',date:'2028-02-27',enddate:'2028-02-27',source2026Id:last.id,sourceUpdatedAt:'2027-11-05T00:00:00Z'};
+ const feed={schemaVersion:1,confirmed2027:{[last.id]:last},confirmed2028:{[next.id]:next}};
+ it('reads only its own table and keeps the race of the season before',()=>{
+  expect(mergeConfirmed([],feed,2028).map(r=>r.id)).toEqual([next.id]);
+  expect(mergeConfirmed([],feed,2027).map(r=>r.id)).toEqual([last.id]);
+  expect(mergeConfirmed(mergeConfirmed([],feed,2027),feed,2028).map(r=>r.id)).toEqual([last.id,next.id]);
+  expect(mergeConfirmed([],feed,2029)).toEqual([]);
+ });
+ it('never shows a race of last year in the new season',()=>{
+  for(const patch of [{date:'2027-02-28',enddate:'2027-02-28'},{enddate:'2029-01-01'},{id:last.id}])
+   expect(mergeConfirmed([],{schemaVersion:1,confirmed2028:{[next.id]:{...next,...patch}}},2028)).toEqual([]);
+  expect(mergeConfirmed([],{schemaVersion:1,confirmed2028:{[last.id]:last}},2028)).toEqual([]);
  });
 });
 

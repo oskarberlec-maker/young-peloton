@@ -1,3 +1,4 @@
+import pinned_season  # noqa: F401  (first: sets the season)
 import copy
 import json
 import unittest

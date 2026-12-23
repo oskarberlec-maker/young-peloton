@@ -23,6 +23,16 @@ describe('season and detail loading',()=>{
   expect(data.races).toHaveLength(UCI_2027_RACES.length+1);expect(data.manifest.uniqueVisibleRecords).toBe(UCI_2027_RACES.length+1);
   expect(await loadU19Race(fresh.id)).toEqual(fresh);expect(fetcher).toHaveBeenCalledTimes(2);
  });
+ it('loads a later season from the feed alone',async()=>{
+  const next={...UCI_2027_RACES[0]!,id:'uci-2028-91234',date:'2028-02-27',enddate:'2028-02-27',source2026Id:UCI_2027_RACES[0]!.id,sourceUpdatedAt:'2027-11-05T00:00:00Z'};
+  vi.mocked(loadSourceUpdates).mockResolvedValue({schemaVersion:1,races:{},confirmed2027:{},confirmed2028:{[next.id]:next}});
+  const fetcher=vi.fn(async()=>({ok:true,json:async()=>({})}));vi.stubGlobal('fetch',fetcher);
+  const data=await loadU19Races(undefined,undefined,2028);
+  expect(data.races).toEqual([next]);expect(data.manifest).toMatchObject({year:2028,rawEuropeanRecords:1,uniqueVisibleRecords:1});
+  expect(await loadU19Race(next.id)).toEqual(next);expect(await loadU19Race('uci-2028-1')).toBeNull();
+  expect(fetcher).not.toHaveBeenCalled();
+  expect((await loadU19Races(undefined,undefined,2027)).races).toHaveLength(UCI_2027_RACES.length);
+ });
  it('loads one 2026 detail from exactly one archive part with its original rank',async()=>{
   const fetcher=vi.fn(async(url:string)=>({ok:true,json:async()=>JSON.parse(readFileSync('public'+url,'utf8'))}));
   vi.stubGlobal('fetch',fetcher);

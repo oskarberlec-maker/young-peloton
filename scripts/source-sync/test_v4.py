@@ -1,3 +1,4 @@
+import pinned_season  # noqa: F401  (first: sets the season)
 import json
 from pathlib import Path
 import unittest

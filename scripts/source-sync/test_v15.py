@@ -1,4 +1,5 @@
 """V15: Spanish junior-only regional classes and labelled youth (junior + cadet) races."""
+import pinned_season  # noqa: F401  (first: sets the season)
 import unittest
 
 import national_calendars as nc

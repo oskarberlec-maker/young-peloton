@@ -1,4 +1,5 @@
 """V11: fewer duplicate FFC review items and redirects read at their new location."""
+import pinned_season  # noqa: F401  (first: sets the season)
 import argparse
 import contextlib
 import io

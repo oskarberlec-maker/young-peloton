@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { loadScanHistory, scanDay, type ScanRun } from '@/lib/scan-history';
 import { langFromSearch, langLinks, useLang, validateLangSearch, withLang } from '@/lib/i18n';
 import { tr, useT } from '@/lib/translate';
+import { FIRST_SEASON } from '@/lib/season';
 import { SITE_URL } from '@/lib/site';
 
 export const Route = createFileRoute('/scans')({
@@ -35,7 +36,7 @@ const REVIEW_LABELS: Record<string, string> = {
   needs_reader_2027: 'No reader for this source yet',
   not_found_404: 'Page not found (404)',
   other_network_error: 'Other network error',
-  pdf_2027_review: 'PDF with 2027 information to review',
+  pdf_2027_review: 'PDF with new-season information to review',
   timeout: 'Timed out',
   too_large: 'Response too large',
   unsupported_or_changed: 'Unsupported or changed page',
@@ -71,14 +72,14 @@ function ScanHistory(){
         {daily.map((run,i)=><article key={run.lastRunAt} className="rounded-xl border border-slate-200 bg-white p-5 sm:p-7">
           <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="text-xl font-bold">{selected} · {time(run.lastRunAt)}</h2><span className={'rounded-full px-3 py-1 text-xs font-semibold '+(run.complete?'bg-emerald-50 text-emerald-800':'bg-amber-50 text-amber-900')}>{run.complete?t('Completed report'):t('Partial report')}</span></div>
           <dl className="mt-6 grid grid-cols-2 gap-5 sm:grid-cols-3">{([
-            ['Registered sources',run.totalSources],['Sources reached',run.successful],['Read errors',run.errors],['Deferred sources',run.deferred],['Races updated',run.updatedRaces],['2027 editions added',run.confirmed2027Added],
-          ] as const).map(([label,value])=><div key={label}><dt className="text-sm text-slate-500">{t(label)}</dt><dd className="mt-1 text-2xl font-semibold tabular-nums">{count(value)}</dd></div>)}</dl>
-          <p className="mt-5 text-sm text-slate-600">{t('Deferred sources were not rechecked; previous data was retained. Sources without any 2027 information are rechecked weekly, and sites that refuse access for several days are retried weekly. A completed report does not mean every source was readable.')}</p>
+            ['Registered sources',run.totalSources],['Sources reached',run.successful],['Read errors',run.errors],['Deferred sources',run.deferred],['Races updated',run.updatedRaces],['{year} editions added',run.confirmed2027Added],
+          ] as const).map(([label,value])=><div key={label}><dt className="text-sm text-slate-500">{t(label,{year:run.targetYear??FIRST_SEASON})}</dt><dd className="mt-1 text-2xl font-semibold tabular-nums">{count(value)}</dd></div>)}</dl>
+          <p className="mt-5 text-sm text-slate-600">{t('Deferred sources were not rechecked; previous data was retained. Sources without any information about the season are rechecked weekly, and sites that refuse access for several days are retried weekly. A completed report does not mean every source was readable.')}</p>
           <details open={i===0} className="mt-5 border-t pt-4"><summary className="cursor-pointer font-semibold">{t('Report details')}</summary><dl className="mt-4 grid gap-3 text-sm sm:grid-cols-2">{([
             ['Sources checked this run',run.attempted],['Waiting for weekly recheck',run.notDueToday],['Sources on parked hosts',run.parkedHostSources],
-            ['Irrelevant sources removed',run.droppedSources],['2027 editions from national calendars',run.nationalCalendarNewEditions],['Junior races in national calendars not yet listed',run.nationalCalendarUnmatchedJunior],
-            ['Supported data sources',run.supportedSources],['Sources changed',run.changedSources],['Review entries',run.needsReview],['Date conflicts held for review',run.dateConflicts],['Verified UCI 2027 competitions',run.calendarVerified2027],['Historical pages without 2027 evidence',run.historicalSources],['Unchanged responses',run.notModified],['Retries',run.retries],['Linked legacy IDs',run.legacyIdsMapped],['Unresolved legacy IDs',run.legacyIdsUnmapped],
-          ] as const).map(([label,value])=><div key={label}><dt className="text-slate-500">{t(label)}</dt><dd className="font-semibold">{count(value)}</dd></div>)}</dl>
+            ['Irrelevant sources removed',run.droppedSources],['{year} editions from national calendars',run.nationalCalendarNewEditions],['Junior races in national calendars not yet listed',run.nationalCalendarUnmatchedJunior],
+            ['Supported data sources',run.supportedSources],['Sources changed',run.changedSources],['Review entries',run.needsReview],['Date conflicts held for review',run.dateConflicts],['Verified UCI {year} competitions',run.calendarVerified2027],['Historical pages without {year} evidence',run.historicalSources],['Unchanged responses',run.notModified],['Retries',run.retries],['Linked legacy IDs',run.legacyIdsMapped],['Unresolved legacy IDs',run.legacyIdsUnmapped],
+          ] as const).map(([label,value])=><div key={label}><dt className="text-slate-500">{t(label,{year:run.targetYear??FIRST_SEASON})}</dt><dd className="font-semibold">{count(value)}</dd></div>)}</dl>
           <p className="mt-4 text-sm">{t('Duration')}: {typeof run.durationSeconds==='number'?t('{n} minutes',{n:Math.ceil(run.durationSeconds/60)}):t('Not recorded')}{run.readerVersion?' · '+t('Scanner version {n}',{n:run.readerVersion}):''}</p>
           {run.reviewCategories&&<div className="mt-5"><h3 className="font-semibold">{t('Review breakdown')}</h3><ul className="mt-2 space-y-1 text-sm">{Object.entries(run.reviewCategories).sort((a,b)=>b[1]-a[1]).map(([label,n])=><li key={label}>{reviewLabel(label)}: {count(n)}</li>)}</ul></div>}
           {!!run.topErrorHosts?.length&&<div className="mt-5"><h3 className="font-semibold">{t('Sources with read errors')}</h3><ul className="mt-2 space-y-1 break-words text-sm">{run.topErrorHosts.map(h=><li key={h.host}>{h.host}: {count(h.count)}</li>)}</ul></div>}
