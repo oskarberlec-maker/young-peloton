@@ -597,7 +597,7 @@ robots.txt, so Great Britain outside Northern Ireland and the rest of Germany
 have no reader. Serbia has published a proposal and Greece a draft; both wait
 for the final calendar. No 2027 road calendar was found for Bosnia and
 Herzegovina, Montenegro, Albania and Kosovo; Bulgaria and North Macedonia are
-read already but have not entered 2027 road races.
+read already but have not entered 2027 road races. (Greece is read since 23 December, see below.)
 
 ## Season change (21 December 2026)
 
@@ -637,3 +637,57 @@ needs a new reader, as in any season.
 **Tests.** The fixtures are pages of 2027, so every `test_*.py` first imports
 `pinned_season`. `season_2028.py` runs the reader one season later in its own
 process. To read another season by hand, set `YP_SEASON=2028`.
+
+## Greece, Cyprus, Lithuania, Luxembourg; moved and cancelled races (23 December 2026)
+
+**New calendars** (`federation_tables.py`). These calendars have no event numbers: a row's
+ID is a hash of its name and categories, so it survives a new date.
+
+| Reader | Country | Source | What counts |
+| --- | --- | --- | --- |
+| `EOP` | GR | the season's PDF on hellenic-cycling.gr, found on its calendar page | rows with K19; the later, longer version marks each category with an X |
+| `CCF` | CY | the season's PDF on cypruscycling.org | Road Cup rounds and national championships, in which the federation's rules rank juniors; not U23 or U15 ones |
+| `LDSF` | LT | table on ldsf.ldsf.lt/calendar | "Jauniai" is a junior race, "Visos" (all) an open race; a date "to be specified" waits |
+| `FSCL` | LU | the federation's published Google sheet, tab "Route <year>" | JUNIORS; the 2027 tab is not online yet |
+
+`pdf_table.py` reads those PDFs automatically: `pdftotext -raw -bbox` gives every
+word with its position, and the position tells the column. It works under the same limits as
+`pdf_evidence.py`. When a new layout gives no rows, the report says so
+(`pdf_2027_review`) and nothing is published. The 2026 Greek calendar read this
+way gives 145 of its 147 junior races exactly as they are in the archive; the other
+two are the national championship, which the archive splits by day.
+
+**Moved races.** A published race follows its own event number to any date in the season
+when the name agrees; before, only within a week. A known race that the calendar
+moves more than six weeks gets its new edition when the name is a full one, stands
+on one date and has one clear earlier edition.
+
+**One name, several races.** Entries that share a name on separate dates in different
+towns are one race per town ("… – PEGO"). Weekly races in one town stay in the
+report. A race that is still listed under its own number is never matched to another entry.
+
+**Names with cadets and juniors.** "CADETE Y JUNIOR FEMENINA" and "nieuwelingen en junioren —
+Junioren" no longer count as races of the younger group.
+
+**Cancelled races** (`calendar_changes.py`). When a national calendar cancels an entry with
+the number of a published race, the race gets `state: cancelled`: the website shows
+it as cancelled and alerts those who saved it. When the calendar lists it again, the
+mark is removed; an organiser's own cancellation is not. If another calendar still
+lists the race, or it is a UCI race, a person decides. More than ten at once change nothing.
+A coming race that its calendar, read without errors, no longer lists at all appears as
+`maybe_cancelled`; nothing changes on the website.
+
+**FFC events of another class** (elite, masters: 753 of the 1120 pages read on
+23 December) are read weekly instead of daily. The FFC calendar still lists all
+of them every day: a different number, name or date there means that the page is read the same day.
+Races on the website and unclear events stay daily.
+
+**Less noise in the report.** FCI pages of other disciplines and a PDF whose rows are already
+transcribed are no longer review items. A calendar that had at least five entries and
+turns empty is reported until it can be read again.
+
+**Not readable or not final on 23 December 2026.** Slovakia and Latvia answer 403 and the
+Swedish entry site blanks its data for anything but a browser; those are respected. Serbia
+has a proposal, Iceland a first draft and Moldova two versions that disagree on the
+national championship. Hungary, Czechia, Finland, Bosnia and Herzegovina, Montenegro and Bulgaria
+have not published 2027 road races.

@@ -414,9 +414,9 @@ class SameEventNumber(unittest.TestCase):
         renamed = rfec_entry('Swiss Road Series - GP Filona', '2027-07-03', category='1.15 · Junior Fem.', sexes=('U19W',), eid='9597')
         out = run_plan([renamed], [published], nc.RFEC())
         self.assertEqual((out['newEditions'], out['review'], out['stats']['RFEC']['matchedExisting2027']), ([], [], 1))
-        # Another number, another category or another week is not the same race.
+        # Another number, another category or, under another name, another week is not the same race.
         for other in ({**renamed, 'eventId': '9598'}, {**renamed, 'sexes': {'U19M'}}, {**renamed, 'date': '2027-07-17', 'enddate': '2027-07-17'}):
-            self.assertIsNone(nc.same_event_id(other, next(iter(other['sexes'])), 'ES', [published]))
+            self.assertIsNone(nc.same_event_id(nc.RFEC(), other, next(iter(other['sexes'])), [{**published, 'name': 'Tour of Something'}]))
 
     def test_championship_words_do_not_make_two_races_twins(self):
         sabadell = race('confirmed-2027-7be89922be3025704ed2', '3º CAMPIONAT DE SABADELL FEMENI', '2027-03-06', country='ES', sex='Ž')
@@ -554,7 +554,7 @@ class NewRaces(unittest.TestCase):
 
     def test_younger_master_and_school_events_are_not_added(self):
         cases = [rfec_entry('CAMPEONATO DE ESPAÑA ESCOLAR', '2027-07-04', category='CEDE · Alevin, Cadete, Junior'),
-                 rfec_entry('TROFEO CADETES Y JUNIOR', '2027-05-01'),
+                 rfec_entry('TROFEO CADETES', '2027-05-01'),
                  rfec_entry('COPA MASTER JUNIOR', '2027-05-08', category='1.25.5 · Elite, Junior, Master 30')]
         for case in cases:
             out = run_plan([case], [], nc.RFEC())

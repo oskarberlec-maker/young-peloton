@@ -19,12 +19,16 @@ CYRILLIC = {ord(c): latin for c, latin in zip(
     'абвгдежзијклљмнњопрстћуфхцчџшщъыьэюяђѕєіґ',
     ('a', 'b', 'v', 'g', 'd', 'e', 'zh', 'z', 'i', 'j', 'k', 'l', 'lj', 'm', 'n', 'nj', 'o', 'p', 'r', 's', 't', 'c', 'u',
      'f', 'h', 'c', 'ch', 'dzh', 'sh', 'sht', 'a', 'y', '', 'e', 'yu', 'ya', 'dj', 'dz', 'e', 'i', 'g'))}
+# The same for Greek names.
+TRANSLITERATION = CYRILLIC | {ord(c): latin for c, latin in zip(
+    'αβγδεζηθικλμνξοπρσςτυφχψω',
+    ('a', 'v', 'g', 'd', 'e', 'z', 'i', 'th', 'i', 'k', 'l', 'm', 'n', 'x', 'o', 'p', 'r', 's', 's', 't', 'y', 'f', 'ch', 'ps', 'o'))}
 
 
 def normalized(value):
     value = unicodedata.normalize('NFKD', value)
     if not value.isascii():
-        value = value.lower().translate(CYRILLIC)
+        value = value.lower().translate(TRANSLITERATION)
     return ' '.join(value.encode('ascii', 'ignore').decode().lower().split())
 
 

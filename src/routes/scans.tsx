@@ -32,6 +32,7 @@ const REVIEW_LABELS: Record<string, string> = {
   gone_redirect: 'Page moved or removed',
   host_parked: 'Parked domain',
   identity_conflict: 'Unclear which race the page describes',
+  maybe_cancelled: 'Check whether the race is cancelled',
   needs_manual_review: 'Needs manual review',
   needs_reader_2027: 'No reader for this source yet',
   not_found_404: 'Page not found (404)',

@@ -25,7 +25,8 @@ def build_digest(report, history):
     started = report.get('startedAt')
     changes = _changes(history, started)
     added = [c for c in changes if c.get('before') is None]
-    moved = [c for c in changes if c.get('before') is not None]
+    states = [c for c in changes if c.get('before') is not None and set(c.get('after') or {}) == {'state'}]
+    moved = [c for c in changes if c.get('before') is not None and c not in states]
     new_review = report.get('newReviewItems', [])
     approved = {name: stats.get('approvedSinceLastRun', 0)
                 for name, stats in (report.get('nationalCalendars') or {}).items() if stats.get('approvedSinceLastRun')}
@@ -47,6 +48,12 @@ def build_digest(report, history):
             lines.append(f"- [{change.get('raceId')}]({SITE}{change.get('raceId')}): "
                          f"{before.get('date')}–{before.get('enddate')} → {after.get('date')}–{after.get('enddate')}")
         lines.append('')
+    if states:
+        lines.append(f'Cancelled or listed again ({len(states)}):')
+        for change in states[:MAX_LINES]:
+            what = 'cancelled' if change['after']['state'] == 'cancelled' else 'no longer cancelled'
+            lines.append(f"- [{change.get('raceId')}]({SITE}{change.get('raceId')}): {what} ({change.get('sourceUrl')})")
+        lines.append('')
     if approved:
         lines.append('Calendar entries approved since the last run: '
                      + ', '.join(f'{name} {count}' for name, count in sorted(approved.items())))
@@ -62,7 +69,7 @@ def build_digest(report, history):
     lines.append(f"Review list: {report.get('needsReview', 0)} open, {report.get('resolvedSinceLastRun', 0)} resolved since the "
                  f"last run, {len(report.get('persistentFailures', []))} failing sources retried weekly, "
                  f"{len(report.get('acknowledgedReview', []))} decided.")
-    noteworthy = bool(added or moved or new_review or approved or breakers)
+    noteworthy = bool(added or moved or states or new_review or approved or breakers)
     return '\n'.join(lines) + '\n', noteworthy
 
 
