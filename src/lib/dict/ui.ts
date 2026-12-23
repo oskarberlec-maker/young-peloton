@@ -334,6 +334,7 @@ export const UI_DICT: Dict = {
   "Page moved or removed": ["Stran premaknjena ali odstranjena", "Pagina spostata o rimossa", "Seite verschoben oder entfernt", "Page déplacée ou supprimée"],
   "Parked domain": ["Parkirana domena", "Dominio parcheggiato", "Geparkte Domain", "Domaine parqué"],
   "Unclear which race the page describes": ["Ni jasno, katero dirko opisuje stran", "Non è chiaro quale gara descriva la pagina", "Unklar, welches Rennen die Seite beschreibt", "On ne sait pas quelle course la page décrit"],
+  "Check whether the race is cancelled": ["Preveri, ali je dirka odpovedana", "Verificare se la gara è stata annullata", "Prüfen, ob das Rennen abgesagt ist", "Vérifier si la course est annulée"],
   "Needs manual review": ["Potreben ročni pregled", "Richiede verifica manuale", "Manuelle Prüfung nötig", "Vérification manuelle nécessaire"],
   "No reader for this source yet": ["Za ta vir še ni bralnika", "Nessun lettore ancora per questa fonte", "Noch kein Leser für diese Quelle", "Pas encore de lecteur pour cette source"],
   "Page not found (404)": ["Stran ne obstaja (404)", "Pagina non trovata (404)", "Seite nicht gefunden (404)", "Page introuvable (404)"],

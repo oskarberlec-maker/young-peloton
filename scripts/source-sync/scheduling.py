@@ -1,13 +1,17 @@
 """Decide which sources are checked today and which hosts are parked.
 
 Sources that can affect this season's data are checked daily. Sources whose last
-full read found no evidence for it at all are revisited on a weekly rotation. Hosts
+full read found no evidence for it at all are revisited on a weekly rotation, and so
+are FFC events of another class (elite, masters) while the FFC calendar, read every
+day, lists them with the same number, name and dates. Hosts
 that refuse access for several consecutive days are parked and probed weekly
 instead of being re-denied (and reported as thousands of deferrals) every day.
 """
 import datetime as dt
 import hashlib
 from urllib.parse import urlsplit
+
+from core import normalized
 
 COLD_INTERVAL_DAYS = 7
 HOST_PARK_AFTER_DAYS = 3
@@ -37,6 +41,22 @@ def is_cold(record, reader_version):
         record.get('ffcNonJunior'), record.get('uciDetail'), record.get('reviewReasons'),
         record.get('discoveryCandidates'),
     ))
+
+
+def is_settled(record, reader_version):
+    """An FFC event page of this season whose class is not a U19 one, with nothing left to review."""
+    return bool(record and record.get('status') == 'ok' and record.get('readerVersion') == reader_version
+                and record.get('ffcNonJunior') and not any(record.get(key) for key in (
+                    'observations', 'supportedRecords', 'ffcDetail', 'needsReview', 'reviewReasons')))
+
+
+def settled_entry_changed(calendar, url, excluded):
+    """The FFC calendar page (its stored record) no longer agrees with the settled event page at `url`."""
+    entries = [entry for entry in calendar.get('ffcCalendarEntries') or [] if entry['sourceUrl'] == url]
+    if any(entry['eventId'] != excluded['eventId'] or normalized(entry['name']) != normalized(excluded['name']) for entry in entries):
+        return True
+    dates = (calendar.get('calendarDateEvidence') or {}).get(url, [])
+    return any(tuple(pair) != (excluded['date'], excluded['enddate']) for pair in dates)
 
 
 def rotation_slot(url, interval=COLD_INTERVAL_DAYS):

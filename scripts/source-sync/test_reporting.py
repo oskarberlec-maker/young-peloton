@@ -57,7 +57,8 @@ class Reporting(unittest.TestCase):
                      BODIES['faun'].replace('Route', 'Piste')):
             self.assertIsNone(non_junior_detail(Page(body), URLS['faun']))
 
-    def test_exclusions_304_unknown_and_failed_details_remain_distinct(self):
+    def ffc_site(self):
+        """An FFC calendar page with three event pages: two of another class, one whose code names none."""
         archive = {'id':'inventory', 'name':'Unrelated', 'date':'2026-01-01', 'enddate':'2026-01-01',
                    'countryCode':'FR', 'sex':'M', 'sourceUrl':PARENT}
         names = {'faun':'Faun Drome Classic', 'faun-ardeche':'Faun-Ardèche Classic', 'paris-nice':'Paris-Nice'}
@@ -68,6 +69,46 @@ class Reporting(unittest.TestCase):
         # Paris-Nice stands for an event whose code names no category.
         bodies = {PARENT:cards, **{url:BODIES[key] for key,url in URLS.items()},
                   URLS['paris-nice']:BODIES['paris-nice'].replace('HIS.2.0', '1.99.0')}
+        return archive, cards, bodies
+
+    def ffc_scan(self, folder, archive, get, full):
+        with patch.object(run,'load_races',return_value=[archive]),patch.object(run,'calendar_seeds',return_value=[]),patch.object(run,'read_calendars',return_value=({},[])), \
+             patch.object(run,'linked_source_catalogue',return_value=({},{})),patch.object(run,'excel_result_sources',return_value={}), \
+             patch.object(run.Fetcher,'get',get),contextlib.redirect_stdout(io.StringIO()):
+            run.run(argparse.Namespace(output=folder,fixtures=None,limit=0,workers=1,full=full))
+        return json.loads((Path(folder)/'report.json').read_text())
+
+    def test_events_of_another_class_are_reread_weekly_or_when_the_calendar_changes(self):
+        archive, cards, bodies = self.ffc_site()
+        calls = []
+        def get(fetcher, url, prev):
+            calls.append(url)
+            if url in (CALENDAR, CALENDAR_WJ):
+                return {'body':b'{"items":[]}'}
+            return {'body':bodies[url].encode(), 'contentType':'text/html', 'finalUrl':url, 'redirectedHost':False, 'httpStatus':200}
+        with tempfile.TemporaryDirectory() as folder, patch.object(run,'cold_due',return_value=False) as due:
+            def scan():
+                calls.clear()
+                return self.ffc_scan(folder, archive, get, full=False)
+            self.assertEqual((scan()['attempted'], len(calls) >= 4), (4, True))
+            report = scan()
+            # The calendar and the unclear event daily; the other two only counted.
+            self.assertNotIn(URLS['faun'], calls)
+            self.assertEqual((report['attempted'], report['notDueToday'], report['ffcNonJuniorRecheckedWeekly']), (2, 2, 2))
+            self.assertEqual((report['ffcNonJuniorEntries'], report['ffcEntriesAwaitingVerification']), (2, 1))
+            self.assertEqual((report['complete'], report['uniqueSourcesRequiringReview']), (True, 1))
+            for change in (('Faun Drome Classic', 'Faun Drome Classic U19'), ('Le 28/02/2027', 'Le 07/03/2027')):
+                bodies[PARENT] = cards.replace(*change)
+                report = scan()
+                self.assertIn(URLS['faun'], calls)
+                self.assertNotIn(URLS['faun-ardeche'], calls)
+                self.assertEqual((report['attempted'], report['notDueToday']), (3, 1))
+            bodies[PARENT] = cards
+            due.return_value = True
+            self.assertEqual(scan()['attempted'], 4)
+
+    def test_exclusions_304_unknown_and_failed_details_remain_distinct(self):
+        archive, cards, bodies = self.ffc_site()
         cached, failed = False, False
         calls = []
         def get(fetcher, url, prev):
@@ -82,11 +123,7 @@ class Reporting(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             def scan():
                 calls.clear()
-                with patch.object(run,'load_races',return_value=[archive]),patch.object(run,'calendar_seeds',return_value=[]),patch.object(run,'read_calendars',return_value=({},[])), \
-                     patch.object(run,'linked_source_catalogue',return_value=({},{})),patch.object(run,'excel_result_sources',return_value={}), \
-                     patch.object(run.Fetcher,'get',get),contextlib.redirect_stdout(io.StringIO()):
-                    run.run(argparse.Namespace(output=folder,fixtures=None,limit=0,workers=1))
-                return json.loads((Path(folder)/'report.json').read_text())
+                return self.ffc_scan(folder, archive, get, full=True)
             for repeat in range(2):
                 report=scan()
                 self.assertEqual(report['ffcNonJuniorEntries'],2)

@@ -26,13 +26,15 @@ from season import (YEAR, PAST_YEARS, CONFIRMED, UCI_ID, UCI_DETAIL, YEAR_PATTER
 from conflicts import reconcile
 from ffc_discovery import event_id as ffc_event_id, calendar_entries as ffc_entries, detail as ffc_detail, non_junior_detail
 from confirmations import edition as new_edition
+from calendar_changes import apply_cancellations
 from national_calendars import read_calendars, fetch_details, plan as national_plan, covered as national_reader_for, calendar_event_page, event_sources, READERS as NATIONAL_READERS, fill_places, tidy_new_races, edition_2027
 from relevance import prune, protected
 
 from reporting import (review_category, coverage, review_reasons, review_issue, legacy_review_reasons, host_summaries,
                        apply_decisions, review_delta)
 from scheduling import (had_2027_evidence, is_cold, cold_due, parked_hosts, choose_probes,
-                        update_host_blocks, update_failure_streak, failing_weekly, failing_due, GONE_AFTER_DAYS)
+                        update_host_blocks, update_failure_streak, failing_weekly, failing_due, is_settled,
+                        settled_entry_changed, GONE_AFTER_DAYS)
 
 ROOT = Path(__file__).resolve().parents[2]
 READER_VERSION = 11
@@ -182,7 +184,7 @@ def run(args):
     parked = parked_hosts(host_blocks) if tiered else set()
     probes = choose_probes(sorted(registry), previous_sources, parked, host_blocks, today)
     always_daily = set(priority) | set(discovery_registry) | set(federation_seeds)
-    skipped = {}
+    skipped, settled = {}, {}
     for u in registry:
         host = urlsplit(u).hostname
         if not args.fixtures and calendar_event_page(u):
@@ -192,6 +194,10 @@ def run(args):
             if probes.get(host) != u:
                 skipped[u] = 'parkedHost'
             # The weekly probe is always sent, even if the rotation would skip it.
+        elif (tiered and is_settled(previous_sources.get(u), READER_VERSION) and not cold_due(u, previous_sources[u], today)
+              and not any(in_season(by_id.get(i, {})) for i in registry[u]['races'])):
+            skipped[u] = 'notDueToday'
+            settled[u] = previous_sources[u]['ffcNonJunior']
         elif (tiered and u not in always_daily and is_cold(previous_sources.get(u), READER_VERSION)
               and not cold_due(u, previous_sources[u], today)):
             skipped[u] = 'notDueToday'
@@ -446,8 +452,10 @@ def run(args):
             new_editions.extend(p for p in updates if 'newEdition' in p)
             proposed.extend(p for p in updates if 'newEdition' not in p)
             for child, rid in candidates:
-                if skipped.get(child) == 'notDueToday':
-                    # A fresh link from a checked page makes a cold source relevant today.
+                if skipped.get(child) == 'notDueToday' and (
+                        child not in settled or settled_entry_changed(record, child, settled[child])):
+                    # A fresh link from a checked page makes a cold source relevant today;
+                    # an FFC event of another class only when its calendar entry changed.
                     promoted.add(child)
                 if child in registry:
                     if rid is not None and rid not in registry[child]['primary']:
@@ -516,10 +524,12 @@ def run(args):
                 link = _canonical_or_none(race.get(key))
                 if link and race['id'] not in published_by_url.setdefault(link, []):
                     published_by_url[link].append(race['id'])
+    counts['ffcNonJuniorRecheckedWeekly'] = sum(url in skipped for url in settled)
     for url, candidates in ffc_candidates.items():
         details = current_sources.get(url, {}).get('ffcDetail')
         if not details:
-            rec = current_sources.get(url, {})
+            # An unchanged event of another class was read within the last week.
+            rec = state['sources'].get(url, {}) if url in settled and url in skipped else current_sources.get(url, {})
             excluded = rec.get('ffcNonJunior')
             if excluded and not rec.get('needsReview') and all(
                     normalized(candidate['name']) == normalized(excluded['name']) and
@@ -695,7 +705,7 @@ def run(args):
                 rec.update(needsReview=False, reviewReasons=[], supportedRecords=max(1, rec.get('supportedRecords', 0)))
 
     # Whole national calendars: the records of this season that no stored link points to.
-    national_unmatched, national_places = [], []
+    national_unmatched, national_places, national_cancelled, national_listed = [], [], [], set()
     national_events = {}
     state['nationalCalendars'] = previous.get('nationalCalendars', {})
     if not fixtures and not args.limit:
@@ -723,6 +733,7 @@ def run(args):
             new_editions.extend(national['newEditions'])
             national_unmatched = national['unmatched']
             national_places = national['places']
+            national_cancelled, national_listed = national['cancelled'], national['listed']
             counts['nationalCalendars'] = national['stats']
             previous_calendars = state['nationalCalendars']
             state['nationalCalendars'] = {}
@@ -733,8 +744,10 @@ def run(args):
                 # Entries awaiting federation approval (KNWU) that are now approved.
                 approved = sorted(set(previous_calendars.get(name, {}).get('pendingEventIds', [])) & listed)
                 counts['nationalCalendars'].setdefault(name, {})['approvedSinceLastRun'] = len(approved)
+                # An empty read keeps the last count, so its warning stays until the calendar is read again.
+                known_entries = previous_calendars.get(name, {}).get('entries', 0)
                 state['nationalCalendars'][name] = {'lastCheckedAt': now, 'pages': result['pages'],
-                                                    'entries': len(result['entries']), 'pageErrors': len(result['errors']),
+                                                    'entries': len(result['entries']) or known_entries, 'pageErrors': len(result['errors']),
                                                     'pendingEventIds': pending}
                 if name in class_caches:
                     state['nationalCalendars'][name]['classCache'] = class_caches[name]
@@ -819,7 +832,11 @@ def run(args):
         overlay['races'][rid] = {'fields': merged, 'updatedAt': now, 'sourceUrl': change['sourceUrl'], 'adapter': change['adapter']}
         history['changes'].append({'at': now, 'raceId': rid, 'sourceUrl': change['sourceUrl'], 'adapter': change['adapter'], 'before': before, 'after': change['fields']})
     counts['existingDatesUpdated'] = len({p['raceId'] for p in proposed})
-    counts['updatedRaces'] = len({p['raceId'] for p in proposed}) + added
+    cancelled_ids, reinstated_ids, cancellation_review = apply_cancellations(
+        overlay, by_id, national_cancelled, national_listed, now, history)
+    review.extend(cancellation_review)
+    counts['cancelledByCalendar'], counts['reinstatedByCalendar'] = len(cancelled_ids), len(reinstated_ids)
+    counts['updatedRaces'] = len({p['raceId'] for p in proposed} | set(cancelled_ids) | set(reinstated_ids)) + added
     # Persist consecutive blocked days per host. A parked host is one actionable
     # item, not thousands of daily deferrals.
     attempted_by_host = defaultdict(list)
@@ -856,7 +873,7 @@ def run(args):
     # event page that reader listed today, is not a reader gap.
     covered_review = []
     for item in review:
-        reader_name = item['category'] == 'needs_reader_2027' and national_reader_for(item.get('sourceUrl', ''), national_events)
+        reader_name = item['category'] in ('needs_reader_2027', 'pdf_2027_review') and national_reader_for(item.get('sourceUrl', ''), national_events)
         if reader_name:
             covered_review.append(item)
             rec = state['sources'].get(item['sourceUrl'])
