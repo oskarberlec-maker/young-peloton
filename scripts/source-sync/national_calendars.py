@@ -40,6 +40,7 @@ from urllib.parse import urlencode, urljoin, urlsplit, parse_qs, parse_qsl
 from calendar_changes import missing_races
 from core import canonical, normalized, validate
 from event_lists import EVENT_LISTS
+from federation_lists import FEDERATION_LISTS
 from federation_tables import CCF, EOP, FSCL, LDSF
 from pdf_table import parse_words, pdf_markup
 from season import PAST_YEARS, YEAR
@@ -65,7 +66,7 @@ COUNTRY_NAMES = {'IT': 'Italija', 'ES': 'Španija', 'BE': 'Belgija', 'NL': 'Nizo
                  'PL': 'Poljska', 'AT': 'Avstrija', 'PT': 'Portugalska', 'IE': 'Irska', 'GB': 'Združeno kraljestvo',
                  'DE': 'Nemčija', 'RO': 'Romunija', 'BG': 'Bolgarija', 'SI': 'Slovenija', 'HR': 'Hrvaška',
                  'MK': 'Severna Makedonija', 'GR': 'Grčija', 'CY': 'Ciper', 'LT': 'Litva', 'LU': 'Luksemburg',
-                 'DK': 'Danska', 'HU': 'Madžarska'}
+                 'DK': 'Danska', 'HU': 'Madžarska', 'SE': 'Švedska'}
 # Younger, older-only or non-road events are never a new U19 race.
 NOT_U19_NAME = re.compile(r'\b(?:u ?1[0-7]|cadet[ea]?s?|kadete\w*|alevin\w*|infantil\w*|escolar\w*|principiant\w*|'
                           r'nieuwelingen|aspiranten|beloften|esordienti|allievi|giovanissimi|master\w*|'
@@ -782,6 +783,7 @@ class BelgianCycling(TranscribedPDF):
     host = 'www.belgiancycling.be'
     SHEET = '1tb5eU28qhBTp293r6iSaeDZX2TeWSXfp50mqRQiHRP4'
     PAGE = f'https://{host}/disciplines/weg/kalender/'
+    same_day_same_race = True
     discipline, transcription_file = 'WEG', f'belgian-calendar-{YEAR}.json'
     PDF_LINK = re.compile(r'href=["\']([^"\'<>\s]+\.pdf)["\']', re.I)
     PAGE_SHEET = re.compile(r'<div class="calendar"[^>]*\bdata-discipline="weg"[^>]*\bdata-id="([\w-]{20,80})"')
@@ -1710,7 +1712,7 @@ READERS = (FCI(), RFEC(), CyclingVlaanderen(), KNWU(), SwissCycling(), BelgianCy
                        re.compile(r'\bnationale? de sosea\b|\bcriterium\b')),
            TribeEvents('BCU', 'BG', 'cycling.bg', ('Шосе', 'Критериум')),
            PrijavimSe('KZS', 'SI', 'SLOVENIJA'), PrijavimSe('HBS', 'HR', 'CROATIA'), CFM(),
-           EOP(), CCF(), LDSF(), FSCL(), *EVENT_LISTS,
+           EOP(), CCF(), LDSF(), FSCL(), *EVENT_LISTS, *FEDERATION_LISTS,
            *(SpanishRegion(*region) for region in SPANISH_REGIONS))
 
 
@@ -2061,6 +2063,10 @@ def plan(results, races, now, edition):
                     # The calendar's own event number names the race, whatever it is called now
                     # ("Swiss Road Series - GP Filona", a regional championship title added).
                     existing = {same_id['id']: same_id}
+                elif not existing and getattr(reader, 'same_day_same_race', False):
+                    existing = {r['id']: r for r in races_2027 if r.get('countryCode') == reader.country and sex in race_sexes(r)
+                                # A race this calendar lists under its own number is another one.
+                                and r.get('officialEventId') not in numbered.by_number and same_race_and_day(entry, r)}
                 label = entry_label(reader, entry, sex)
                 if len(existing) > 1:
                     stats['ambiguous'] += 1
@@ -2244,6 +2250,31 @@ def moved(before, now):
     """The calendar's place is not last year's: another town or county, or not decided yet."""
     before, now = normalized(before or ''), normalized(now or '')
     return not now or not (now in before or (before and before in now))
+
+
+# A town's first word that many towns share: the next word belongs to its name.
+COMMON_TOWN_WORDS = {'mont', 'saint', 'sainte', 'sint', 'villers', 'grand', 'petit', 'haute', 'basse', 'neuve'}
+# Words of Belgian race names that say what kind of race it is, not which one.
+KIND_WORDS = {'dames', 'femmes', 'hommes', 'vrouwen', 'mannen', 'women', 'ladies', 'jeunesse', 'youth', 'souvenir', 'journee', 'cycliste',
+              'cycling', 'series', 'course', 'cote', 'cotes', 'criterium', 'classique', 'chrono', 'tijdrijden', 'omloop', 'koers', 'prijs'}
+
+
+def same_race_and_day(entry, race):
+    """The Belgian national calendar names a race by its town ("Jemeppe"), the Walloon one by its title
+    ("GP BECCO", JEMEPPE-SUR-MEUSE): juniors of one category do not race twice in a town on a day.
+    Two shared name words on that day are the same race too ("LIEGE-BASTOGNE-LIEGE DAMES JUNIORS")."""
+    if (race['date'], race.get('enddate') or race['date']) != (entry['date'], entry['enddate'] or entry['date']):
+        return False
+    if len((distinctive(calendar_key(entry['name'])) & distinctive(calendar_key(race['name']))) - KIND_WORDS) >= 2:
+        return True
+    def words(text):
+        return [word for word in calendar_key(text).split() if len(word) >= 4]
+    def towns(place):
+        parts = filter(None, (words(part) for part in re.split(r'\s[-–/*]\s|[(),]', place or '')))
+        return [set(part[:2] if part[0] in COMMON_TOWN_WORDS else part[:1]) for part in parts]
+    def named(record):
+        return set(words(f'{record["name"]} {record.get("place") or ""}'))
+    return any(town <= named(b) for a, b in ((entry, race), (race, entry)) for town in towns(a.get('place')))
 
 
 def same_event_id(reader, entry, sex, races_2027):
