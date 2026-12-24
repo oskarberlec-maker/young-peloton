@@ -727,3 +727,27 @@ held only cyclo-cross. The reader was checked on the archived calendars of March
 **Not readable or not final on 24 December 2026.** Scottish Cycling has a provisional PDF without
 junior categories, Welsh Cycling no road calendar yet, and Cycling Time Trials denies access. The dates of Brigetio KSE
 (HU) are marked "planned" on the club's site and wait until they are confirmed.
+
+## Sweden and Wallonia (24 December 2026)
+
+**New calendars** (`federation_lists.py`).
+
+| Reader | Country | Source | What counts |
+| --- | --- | --- | --- |
+| `SWE Cup` | SE | the federation's page of the season, `scf.se/landsvag/swe-cup-landsvag-<year>/` | every round, as an open race for men and women |
+| `FCWB` | BE | the calendar of the Walloon federation (`fcwb.be`), one search for all coming road races | "U19", "MJ", "WJ", "Dames juniores"; class 1.16 without the word junior or jeunesse only continues a race confirmed as U19 |
+
+**Sweden.** The page gives only dates and towns. By the rules of the 2026 cup Junior Men ride "Herrar B"
+with U23, elite and masters, and Junior Women "Damer A" with older women, so no round is a junior-only race.
+`SWECup.ROUNDS` connects a town with the round's own name in 2026 ("Falun" is ByggPartnerloppet). When a season's
+page does not exist yet (404) the season counts as not published; any other error is reported.
+The national championships of 2027 have a place but no exact dates and are not listed.
+
+**Wallonia.** On 24 December the calendar held no road race for 2027, only cyclo-cross and mountain bike, so the
+reader waits for them. It was checked on the stored months of May and July 2026: it finds every race
+of the archive with a U19 class. "Annulé" before the town or name is a cancelled race; "Reporté" waits for a new date.
+
+**One race in two Belgian calendars.** The national calendar calls a race by its town ("Jemeppe"), the Walloon one
+by its title ("GP BECCO", Jemeppe-sur-Meuse). With `same_day_same_race` a reader takes a published race of the same
+sex and day for its own when the town or two distinctive name words agree (`same_race_and_day`), unless its
+calendar lists that race under another number.
