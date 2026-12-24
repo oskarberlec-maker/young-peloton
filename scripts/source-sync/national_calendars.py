@@ -39,6 +39,7 @@ from urllib.parse import urlencode, urljoin, urlsplit, parse_qs, parse_qsl
 
 from calendar_changes import missing_races
 from core import canonical, normalized, validate
+from event_lists import EVENT_LISTS
 from federation_tables import CCF, EOP, FSCL, LDSF
 from pdf_table import parse_words, pdf_markup
 from season import PAST_YEARS, YEAR
@@ -63,7 +64,8 @@ def race_sexes(race):
 COUNTRY_NAMES = {'IT': 'Italija', 'ES': 'Španija', 'BE': 'Belgija', 'NL': 'Nizozemska', 'NO': 'Norveška',
                  'PL': 'Poljska', 'AT': 'Avstrija', 'PT': 'Portugalska', 'IE': 'Irska', 'GB': 'Združeno kraljestvo',
                  'DE': 'Nemčija', 'RO': 'Romunija', 'BG': 'Bolgarija', 'SI': 'Slovenija', 'HR': 'Hrvaška',
-                 'MK': 'Severna Makedonija', 'GR': 'Grčija', 'CY': 'Ciper', 'LT': 'Litva', 'LU': 'Luksemburg'}
+                 'MK': 'Severna Makedonija', 'GR': 'Grčija', 'CY': 'Ciper', 'LT': 'Litva', 'LU': 'Luksemburg',
+                 'DK': 'Danska', 'HU': 'Madžarska'}
 # Younger, older-only or non-road events are never a new U19 race.
 NOT_U19_NAME = re.compile(r'\b(?:u ?1[0-7]|cadet[ea]?s?|kadete\w*|alevin\w*|infantil\w*|escolar\w*|principiant\w*|'
                           r'nieuwelingen|aspiranten|beloften|esordienti|allievi|giovanissimi|master\w*|'
@@ -92,9 +94,17 @@ INNER_EDITION = re.compile(r'(^|[,;]\s*|\s[–-]\s*)(?:\d{1,3}\.\s*|(?=[ivxlc]+\
 JUNIOR_WORDS = r'(?:juniors?|juniores|junioren|junior|jun|u19|sub19|mj|wj)'
 # A national championship over several days is not a stage race.
 CHAMPIONSHIP_NAME = re.compile(r'\bcampeonatos? naciona(?:l|is)\b|\bnational tt and road race championships?\b|'
-                               r'\bpanellinio protathlima dromoy\b')
+                               r'\bpanellinio protathlima dromoy\b|\borszaguti ob\b')
 CHAMPIONSHIP_STATUS = (f'National championship: {YEAR} dates of the whole event published in the official national federation calendar; '
                        'the day of the junior race is not published yet.')
+PUBLISHED_IN = 'in the official national federation calendar'
+
+
+def status_text(reader, text):
+    """A calendar that is not the federation's own is named in the note on the website (`published_in`)."""
+    return text.replace(PUBLISHED_IN, getattr(reader, 'published_in', PUBLISHED_IN))
+
+
 STOPWORDS = {'gran', 'premio', 'grand', 'prix', 'trofeo', 'trofeu', 'trophee', 'coppa', 'memorial', 'circuito',
              'giro', 'vuelta', 'volta', 'tour', 'ronde', 'della', 'delle', 'dell', 'del', 'de', 'la', 'di', 'van',
              'ciclista', 'ciclismo', 'citta', 'ciudad', 'ayuntamiento', 'challenge', 'classic', 'clasica', 'race',
@@ -215,14 +225,51 @@ def luxembourg_key(name):
     return next((alias for pattern, alias in LUXEMBOURG_RACES if pattern.search(text)), calendar_key(name))
 
 
+BRITISH_RACES = (  # the series calendar and the organisers' entries name the same race differently
+    (re.compile(r'\bnational junior time trial championships?\b'), 'national junior tt championship'),
+    (re.compile(r'\bnational junior road race championships?\b'), 'national junior road championship'),
+    (re.compile(r'\bjunior cicle classic\b'), 'cams junior cicle'), (re.compile(r'\bjunior tour of mendip\b'), 'junior tour of mendip'),
+    (re.compile(r'\bharrogate nova\b.*\broad race\b'), 'harrogate nova road race'),
+    (re.compile(r'^london academy\b.*\broad race\b'), 'london academy road race'),
+)
+
+
+def british_key(name):
+    """Northern Irish races come from Cycling Ireland, the others from The British Continental."""
+    text = normalized(name or '')
+    alias = next((alias for pattern, alias in BRITISH_RACES if pattern.search(text)), None)
+    return alias or irish_key(re.sub(r'\bsponsored by\b.*$|\bhandicap\b', ' ', text))
+
+
+# Normalization drops ø and æ: "løbet" is "lbet", "linjeløb" and "linieløb" are "linjelb" and "linielb".
+DANISH_STAGE = re.compile(r'[\s-]*\b(?:etape \d+|\d+\. ?etape)\b.*$')
+DANISH_DROP = re.compile(r'\s-\s*jfm\b.*$|\bpowered by\b.*$|\balle licensklasser\b|\bikke a\b')
+DANISH_RACES = (
+    (re.compile(r'\bsilkeborglbet\b'), 'silkeborglbet'), (re.compile(r'\bck djurs\b'), 'ck djurs'),
+    (re.compile(r'^dm (?:elite )?(?:tt|enkeltstart)\b'), 'dm enkeltstart'), (re.compile(r'^dm (?:elite |i )?lin[ij]elb\b'), 'dm linjelb'),
+)
+
+
+def danish_key(name):
+    """One event for all stages ("Tour de Himmelfart 2026 - Etape 2 Gadeløb"), without sponsors and championship labels."""
+    text = DANISH_STAGE.sub('', normalized(name or ''))
+    return next((alias for pattern, alias in DANISH_RACES if pattern.search(text)), None) or calendar_key(DANISH_DROP.sub(' ', text))
+
+
+def hungarian_key(name):
+    """"Időfutam Tarján" is "XXXV. Tarjáni Időfutam": the town is an adjective in one of them. Sponsors change."""
+    tokens = [t for t in calendar_key(name).split() if t not in ('mapei', 'premiumbike', 'tippmix')]
+    return ' '.join(sorted(re.sub(r'(?<=\w{5})i$', '', t) for t in tokens)) or calendar_key(name)
+
+
 NAME_KEYS = {
     # KNWU race names are "<event> — <race>"; the race part changes every year.
     'NL': lambda name: calendar_key((name or '').split(' — ')[0]),
-    'PT': portuguese_key, 'IE': irish_key, 'GB': irish_key, 'RO': romanian_key, 'SI': slovenian_key,
+    'PT': portuguese_key, 'IE': irish_key, 'GB': british_key, 'RO': romanian_key, 'SI': slovenian_key,
     # "Купа Каблешково | ДК", "48. Trofej Učka Open – NP cestovni uspon": the series or title follows the name.
     'BG': lambda name: calendar_key((name or '').split(' | ')[0]),
     'HR': lambda name: calendar_key((name or '').split(' – ')[0]),
-    'GR': greek_key, 'LT': lithuanian_key, 'LU': luxembourg_key,
+    'GR': greek_key, 'LT': lithuanian_key, 'LU': luxembourg_key, 'DK': danish_key, 'HU': hungarian_key,
 }
 
 
@@ -1663,7 +1710,7 @@ READERS = (FCI(), RFEC(), CyclingVlaanderen(), KNWU(), SwissCycling(), BelgianCy
                        re.compile(r'\bnationale? de sosea\b|\bcriterium\b')),
            TribeEvents('BCU', 'BG', 'cycling.bg', ('Шосе', 'Критериум')),
            PrijavimSe('KZS', 'SI', 'SLOVENIJA'), PrijavimSe('HBS', 'HR', 'CROATIA'), CFM(),
-           EOP(), CCF(), LDSF(), FSCL(),
+           EOP(), CCF(), LDSF(), FSCL(), *EVENT_LISTS,
            *(SpanishRegion(*region) for region in SPANISH_REGIONS))
 
 
@@ -1845,13 +1892,19 @@ def _fetch_classes(fetcher, reader, entries, cache, today):
         if detail is not None:
             cache[str(entry['eventId'])] = {'sexes': sorted(detail['sexes']), 'classes': detail['classes'][:10],
                                             'checkedOn': today.isoformat()}
-            for key in ('fields', 'place'):
+            for key in ('fields', 'place', 'days'):
                 if detail.get(key):
                     cache[str(entry['eventId'])][key] = detail[key]
     for entry in entries:
         known = cache.get(str(entry['eventId']))
         entry['sexes'] = set(known['sexes']) if known else set()
         entry['fields'] = dict((known or {}).get('fields', {}))
+        # The page does not say how the juniors race: only a U19-confirmed race can be continued.
+        entry['confirmedOnly'] = ((set(entry.get('confirmedOnly', ())) - set(entry['fields']))
+                                  | {sex for sex, field in entry['fields'].items() if field == 'known'})
+        if known and known.get('days'):
+            # The list gives the first day only.
+            entry['enddate'] = (dt.date.fromisoformat(entry['date']) + dt.timedelta(days=known['days'] - 1)).isoformat()
         if known and known.get('place'):
             entry['place'] = known['place']
         if known and known['classes']:
@@ -2126,13 +2179,13 @@ def plan(results, races, now, edition):
                 new.update(name=entry['name'],
                            officialEventId=f'{reader.country}-{id_prefix(reader)}-{entry["eventId"]}',
                            sourceLinks=sorted({entry['sourceUrl'], entry['calendarUrl']}),
-                           status=f'{YEAR} dates published in the official national federation calendar.')
+                           status=status_text(reader, f'{YEAR} dates published {PUBLISHED_IN}.'))
                 if championship_days(entry['name'], fields):
-                    new.update(type='Road race', status=CHAMPIONSHIP_STATUS)
+                    new.update(type='Road race', status=status_text(reader, CHAMPIONSHIP_STATUS))
                 if (entry.get('currentPlace') or (far and entry.get('place'))) and moved(original.get('place'), entry['place']):
                     new.update(place=entry['place'], region=entry['region'], lat=None, lon=None, precision='')
                 if not reader.new_race_class(entry, sex) and joins_adults(reader, entry, sex):
-                    new.update(openRace=1, status=OPEN_STATUS.replace('New open race', 'Open race'))
+                    new.update(openRace=1, status=status_text(reader, OPEN_STATUS.replace('New open race', 'Open race')))
                 additions.append({'newEdition': new, 'sourceUrl': entry['sourceUrl'], 'adapter': reader.adapter})
         editions = len(additions)
         additions += new_races(reader, unknown, races_2027, now, edition, stats, out, numbered,
@@ -2382,9 +2435,12 @@ def new_races(reader, unknown, races_2027, now, edition, stats, out, numbered, c
     def youth(entry, sex):
         return bool(getattr(reader, 'youth_race', None) and reader.youth_race(entry, sex))
 
+    def names_juniors(entry, sex):
+        return reader.new_race_class(entry, sex) or youth(entry, sex) or (hasattr(reader, 'open_race') and reader.open_race(entry, sex))
+
     batches = []  # (sex, entries of one race, the name needs its town)
     for (sex, _), items in groups.items():
-        if getattr(reader, 'no_categories', False) and not any(reader.new_race_class(entry, sex) for entry, _, _ in items):
+        if getattr(reader, 'no_categories', False) and not any(names_juniors(entry, sex) for entry, _, _ in items):
             # Most of these are adult races: counted, not listed as missing junior races.
             stats['withoutCategory'] += len(items)
             continue
@@ -2463,9 +2519,9 @@ def new_races(reader, unknown, races_2027, now, edition, stats, out, numbered, c
         new = edition(base, fields, first['sourceUrl'], now)
         new.update(officialEventId=official,
                    sourceLinks=sorted({entry['sourceUrl'] for entry, _, _ in items} | {first['calendarUrl']}),
-                   status=YOUTH_STATUS if youth_race else OPEN_STATUS if open_race else
-                   CHAMPIONSHIP_STATUS if championship_days(name, fields) else
-                   f'New race: {YEAR} dates published in the official national federation calendar.')
+                   status=status_text(reader, YOUTH_STATUS if youth_race else OPEN_STATUS if open_race else
+                                      CHAMPIONSHIP_STATUS if championship_days(name, fields) else
+                                      f'New race: {YEAR} dates published {PUBLISHED_IN}.'))
         if open_race:
             new['openRace'] = 1
         elif youth_race:

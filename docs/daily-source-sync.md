@@ -597,7 +597,8 @@ robots.txt, so Great Britain outside Northern Ireland and the rest of Germany
 have no reader. Serbia has published a proposal and Greece a draft; both wait
 for the final calendar. No 2027 road calendar was found for Bosnia and
 Herzegovina, Montenegro, Albania and Kosovo; Bulgaria and North Macedonia are
-read already but have not entered 2027 road races. (Greece is read since 23 December, see below.)
+read already but have not entered 2027 road races. (Greece is read since 23 December and Great Britain
+since 24 December, see below.)
 
 ## Season change (21 December 2026)
 
@@ -687,7 +688,42 @@ transcribed are no longer review items. A calendar that had at least five entrie
 turns empty is reported until it can be read again.
 
 **Not readable or not final on 23 December 2026.** Slovakia and Latvia answer 403 and the
-Swedish entry site blanks its data for anything but a browser; those are respected. Serbia
+Swedish entry pages name no junior class. Serbia
 has a proposal, Iceland a first draft and Moldova two versions that disagree on the
-national championship. Hungary, Czechia, Finland, Bosnia and Herzegovina, Montenegro and Bulgaria
+national championship. Czechia, Finland, Bosnia and Herzegovina, Montenegro and Bulgaria
 have not published 2027 road races.
+
+## Denmark, Great Britain and Hungary (24 December 2026)
+
+**New calendars** (`event_lists.py`).
+
+| Reader | Country | Source | What counts |
+| --- | --- | --- | --- |
+| `DCU` | DK | sportstiming.dk/events, where the Danish federation publishes its races, and each race page | licence classes: U19 and U19P (girls) of their own are junior races, "Elite (A,B,U19)" is an open race |
+| `The British Continental` | GB | the magazine's subscribable calendar (`road.ics`) | "National Junior Only" races, the national junior championships and women's races that are a round of the Junior Women series; other races only continue one confirmed as U19 |
+| `MKSZ` | HU | bringasport.hu/versenynaptar and each event page | road events whose announcement gives U19 or WU19 a start; without classes only confirmed races |
+| `Tour de Mátra (organiser)` | HU | the title of tourdematra.hu | one known race |
+
+**Denmark was wrongly given up.** On 20 December the federation's calendar page was judged closed to
+programs because of a comment in its code, without trying it under the reader's own name. Under that
+name it answers in full. A source is judged only by its answer to the name the reader really uses.
+
+**Denmark.** The event list gives the first day and the position of each event; the race page gives the
+classes, the country and the last day. Race pages are read weekly, at most 60 a day, so the
+first full reading takes two days. Events in Sweden are left out: their pages name no
+junior class. Mass rides group riders by age ("U19 Drenge/Piger") without licence
+classes and are not races here. Stages that had a page each in 2026 are one race in 2027.
+
+**Great Britain.** British Cycling denies automated access and is not read. The British Continental
+republishes its series calendar in a feed made for calendar programs. The note on the
+website names the magazine instead of a federation calendar (`published_in`). Its
+robots.txt asks for five seconds between requests; `transport.HOST_PAUSE` keeps to it. British Cycling's
+list of 22 December 2026 has the same dates for all ten rounds and both championships.
+
+**Hungary.** The federation enters most road races between February and April; on 24 December the calendar
+held only cyclo-cross. The reader was checked on the archived calendars of March and June 2026: 36 of the
+43 road events in them carry the name of a race in the 2026 archive.
+
+**Not readable or not final on 24 December 2026.** Scottish Cycling has a provisional PDF without
+junior categories, Welsh Cycling no road calendar yet, and Cycling Time Trials denies access. The dates of Brigetio KSE
+(HU) are marked "planned" on the club's site and wait until they are confirmed.

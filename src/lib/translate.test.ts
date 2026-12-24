@@ -54,6 +54,10 @@ describe('interface translations', () => {
   it('translates the source notes the daily reader writes in later seasons', () => {
     expect(raceNote('2027 dates published in the official national federation calendar.', 'sl')).toBe('Datumi za 2027 so objavljeni v uradnem koledarju nacionalne zveze.');
     expect(raceNote('2028 dates published in the official national federation calendar.', 'sl')).toBe('Datumi za 2028 so objavljeni v uradnem koledarju nacionalne zveze.');
+    // Calendars that are not a federation's own are named (scripts/source-sync/event_lists.py, published_in).
+    expect(raceNote('2027 dates published in the road race calendar of The British Continental.', 'sl')).toBe('Datumi za 2027 so objavljeni v cestnem koledarju revije The British Continental.');
+    expect(raceNote('New open race: juniors race together with riders of other categories, every licensed rider can enter; 2028 dates published in the road race calendar of The British Continental.', 'fr')).toContain('dates 2028 publiées dans le calendrier route du magazine The British Continental.');
+    expect(raceNote('2027 dates published on the official website of the organiser.', 'de')).toBe('Termine 2027 auf der offiziellen Website des Veranstalters veröffentlicht.');
     expect(raceNote('Verified from the 2028 UCI Men Junior calendar and competition details.', 'de')).toBe('Geprüft anhand des UCI-Kalenders 2028 Junioren und der Wettbewerbsdetails.');
     expect(raceNote('2028 is mentioned in a note nobody translated.', 'fr')).toBe('2028 is mentioned in a note nobody translated.');
   });
