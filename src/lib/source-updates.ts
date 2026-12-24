@@ -57,9 +57,13 @@ export function eventNameTokens(name: string): Set<string> {
     .filter(w => w.length > 1 && !GENERIC_NAME_WORDS.has(w) && !/^\d+(eme|e|th|er)?$/.test(w)));
 }
 const sexGroup = (sex: string) => ({M:'U19M','Ž':'U19W'} as Record<string,string>)[sex] || sex;
+/** The French federation numbers every event and classes open races apart from junior ones, so an organiser's
+ * "Open 2/3" race is never the junior race it shares a name and a day with. */
+const isFfcOpenRace = (r: U19Race) => r.openRace === 1 && /^FR-FFC-/.test(r.officialEventId ?? '');
 /** Same country, compatible category, overlapping dates and the same distinctive name words. */
 export function sameEvent(a: U19Race, b: U19Race): boolean {
   if (a.countryCode !== b.countryCode) return false;
+  if ((isFfcOpenRace(a) || isFfcOpenRace(b)) && a.officialEventId !== b.officialEventId) return false;
   const sa = sexGroup(a.sex), sb = sexGroup(b.sex);
   if (sa !== sb && !sa.includes('/') && !sb.includes('/')) return false;
   if (a.date > (b.enddate || b.date) || b.date > (a.enddate || a.date)) return false;

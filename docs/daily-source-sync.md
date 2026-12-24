@@ -429,6 +429,42 @@ published catalogue; the normal pipeline still deduplicates them.
 The captured Pévèle event header is a regression fixture. V9 increments the
 reader version so cached V8 observations are not reused without rereading.
 
+### French open races (24 December 2026)
+
+French riders of 17 and 18 hold a licence by sporting level (Open 1, 2, 3 or
+Access) and start in the races of that level together with adults
+(FFC rules, Titre II Route 2026, "Coureurs U19" and art. 2.1.2).
+The FFC calendar therefore lists most races juniors ride under an Open class,
+not under a U19 class, and the reader used to set all of them aside as
+non-junior.
+
+`ffc_discovery.OPEN_LICENCE` names the classes that are now published, for
+one-day (1.) and stage races (2.): 12.5, 12.6, 12.7, 24, 24.0, 24.1, 24.2, 25,
+25.0 and 25.1. In the 2026 results juniors rode in 98-100 % of the races of
+these classes.
+
+| Left out | Why |
+| --- | --- |
+| Elite and Open 1 only (1.12.1, 1.12.4) | Juniors rode in 44 % of the 2026 races |
+| Access only (1.27, 1.27.2 to 1.27.4) | Local beginners' races, about 900 a year; an editorial decision, not a missing reader |
+| A name that states only other ages (U15, U17, Masters) | Not a race for juniors |
+
+- The record carries `openRace: 1` and a status that says the juniors start with adults.
+- The sex comes from the name: "H/F", "+ Femmes" or ", Dames" is a race for both,
+  only "Femmes" or "Dames" a women's race, anything else a men's race.
+  A name with "CLM" is a time trial.
+- French organisers reuse one name for several races. Open races are published
+  after the junior ones, earliest first, one per name; the others are counted in
+  `ffcOpenSharedNames`. They never open a review item.
+- `follow_open_race` keeps the record when the FFC renames a race with the same event number.
+- Event pages of published open races are read weekly, as long as the daily FFC
+  calendar agrees with the published dates (`ffcOpenRecheckedWeekly`); a changed
+  date is read the same day.
+- `ffcOpenRaces` counts the new races of a run.
+- On the website a French open race is never merged with another race unless the
+  FFC event number is the same (`isFfcOpenRace` in `source-updates.ts`), and it
+  never hides a junior women's race of the UCI calendar.
+
 ## V10: weekly rotation, parked hosts and actionable review (26 November 2026)
 
 Measured on the 25 November run: 14,281 sources, 2 h 37 min, 121 sources with

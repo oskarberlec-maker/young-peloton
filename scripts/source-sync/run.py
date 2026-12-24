@@ -24,7 +24,7 @@ from pdf_evidence import pdf_evidence
 from season import (YEAR, PAST_YEARS, CONFIRMED, UCI_ID, UCI_DETAIL, YEAR_PATTERN, in_season, published_editions,
                     latest_editions, carried_state)
 from conflicts import reconcile
-from ffc_discovery import event_id as ffc_event_id, calendar_entries as ffc_entries, detail as ffc_detail, non_junior_detail
+from ffc_discovery import event_id as ffc_event_id, calendar_entries as ffc_entries, detail as ffc_detail, non_junior_detail, follow_open_race, is_other_event, nearest_edition
 from confirmations import edition as new_edition
 from calendar_changes import apply_cancellations
 from national_calendars import read_calendars, fetch_details, plan as national_plan, covered as national_reader_for, calendar_event_page, event_sources, READERS as NATIONAL_READERS, fill_places, tidy_new_races, edition_2027
@@ -32,7 +32,7 @@ from relevance import prune, protected
 
 from reporting import (review_category, coverage, review_reasons, review_issue, legacy_review_reasons, host_summaries,
                        apply_decisions, review_delta)
-from scheduling import (had_2027_evidence, is_cold, cold_due, parked_hosts, choose_probes,
+from scheduling import (had_2027_evidence, is_cold, settled_open_race, cold_due, parked_hosts, choose_probes,
                         update_host_blocks, update_failure_streak, failing_weekly, failing_due, is_settled,
                         settled_entry_changed, GONE_AFTER_DAYS)
 
@@ -198,6 +198,10 @@ def run(args):
               and not any(in_season(by_id.get(i, {})) for i in registry[u]['races'])):
             skipped[u] = 'notDueToday'
             settled[u] = previous_sources[u]['ffcNonJunior']
+        elif (tiered and (race := settled_open_race(previous_sources.get(u), READER_VERSION))
+              and not cold_due(u, previous_sources[u], today)):
+            skipped[u] = 'notDueToday'
+            settled[u] = race
         elif (tiered and u not in always_daily and is_cold(previous_sources.get(u), READER_VERSION)
               and not cold_due(u, previous_sources[u], today)):
             skipped[u] = 'notDueToday'
@@ -524,9 +528,17 @@ def run(args):
                 link = _canonical_or_none(race.get(key))
                 if link and race['id'] not in published_by_url.setdefault(link, []):
                     published_by_url[link].append(race['id'])
-    counts['ffcNonJuniorRecheckedWeekly'] = sum(url in skipped for url in settled)
+    weekly = {url for url in settled if url in skipped}
+    counts['ffcOpenRecheckedWeekly'] = sum(bool(state['sources'].get(url, {}).get('ffcDetail')) for url in weekly)
+    counts['ffcNonJuniorRecheckedWeekly'] = len(weekly) - counts['ffcOpenRecheckedWeekly']
+    counts['ffcOpenRaces'] = counts['ffcOpenSharedNames'] = 0
+    open_editions = []
     for url, candidates in ffc_candidates.items():
         details = current_sources.get(url, {}).get('ffcDetail')
+        if not details and url in weekly and state['sources'].get(url, {}).get('ffcDetail'):
+            # An open race read within the last week; the calendar still agrees with it.
+            counts['ffcOpenRaces'] += 1
+            continue
         if not details:
             # An unchanged event of another class was read within the last week.
             rec = state['sources'].get(url, {}) if url in settled and url in skipped else current_sources.get(url, {})
@@ -559,6 +571,10 @@ def run(args):
             review.append({'sourceUrl': url, 'reason': 'Conflicting FFC calendar/detail event identity'})
             continue
         counts['federationDetailPagesVerified'] += 1
+        opened = bool(details.get('openRace'))
+        counts['ffcOpenRaces'] += opened
+        if opened:
+            follow_open_race(details, confirmed, by_id, by_identity, by_official_id, history, url, now)
         matches = by_identity.get(identity(details), [])
         if matches:
             counts['calendarEntriesMatchedToKnownRace'] += 1
@@ -568,6 +584,10 @@ def run(args):
             review.append({'sourceUrl': url, 'reason': 'Conflicting FFC stable event identity'})
             continue
         existing = [r for r in matches if in_season(r)]
+        if opened and existing and all(is_other_event(r, details) for r in existing):
+            # Another event of that name is listed; the website shows a name once.
+            counts['ffcOpenSharedNames'] += 1
+            continue
         fields = {k: details[k] for k in ('date', 'enddate')}
         if len(existing) > 1:
             review.append({'sourceUrl': url, 'reason': 'Ambiguous existing FFC race identity'})
@@ -595,13 +615,24 @@ def run(args):
             counts['duplicatesSkipped'] += 1
             continue
         originals = [r for r in matches if not in_season(r)]
+        if opened:
+            originals = nearest_edition(originals, details['date'])
         if len(originals) > 1:
             review.append({'sourceUrl': url, 'reason': 'Ambiguous known FFC race identity'})
             continue
         entry = {**details, 'sourceUpdatedAt': now,
                  'source2026Id': originals[0]['id'] if originals else '',
                  'sourceLinks': sorted({url, *(parent for parent, _ in candidates)})}
-        new_editions.append({'newEdition': entry, 'sourceUrl': url, 'adapter': 'ffc-calendar-and-detail-v1'})
+        (open_editions if opened else new_editions).append(
+            {'newEdition': entry, 'sourceUrl': url, 'adapter': 'ffc-calendar-and-detail-v1'})
+    names = {item['newEdition']['id'] for item in new_editions}
+    for item in sorted(open_editions, key=lambda x: (x['newEdition']['date'], x['sourceUrl'])):
+        # The ID comes from the name: a junior race goes first, then the earliest open race.
+        if item['newEdition']['id'] in names:
+            counts['ffcOpenSharedNames'] += 1
+            continue
+        names.add(item['newEdition']['id'])
+        new_editions.append(item)
 
     calendar_verified = []
     championships_verified = set()
@@ -789,7 +820,7 @@ def run(args):
             continue
         # Ambiguous archive identities need review instead of merging distinct races.
         originals = {r['id'] for r in races if not in_season(r) and identity(r) == identity(race) and not r.get('duplicate') and r.get('state') != 'merged'}
-        if len(originals) > 1 and not race['id'].startswith(UCI_ID):
+        if len(originals) > 1 and not race['id'].startswith(UCI_ID) and not race.get('openRace'):
             review.append({'sourceUrl': item['sourceUrl'], 'reason': f'Ambiguous known race identity; {YEAR} edition not added'})
             continue
         confirmed[race['id']] = race
