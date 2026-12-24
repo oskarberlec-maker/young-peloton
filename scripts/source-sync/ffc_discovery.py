@@ -3,13 +3,14 @@
 Layouts checked against Brenne and Boucles public pages on 2026-11-12.
 Reuses the existing FFC date reader; never guesses dates or category from a name.
 """
+import datetime as dt
 import re
 from urllib.parse import urlsplit, urljoin
 from core import canonical, normalized, read_ffc, validate
-from confirmations import edition
+from confirmations import edition, identity
 from ffc_categories import junior_code, non_junior_code
 from federation_calendar import calendar_date_evidence
-from season import YEAR
+from season import YEAR, UCI_ID, in_season
 
 # Explicit metropolitan department in the event header establishes France and
 # European scope. Overseas/unknown locations require review, not geocoding.
@@ -130,13 +131,35 @@ OPEN_STATUS = {
 }
 
 
+# Classes by licence level: riders of 17 and 18 hold an Open licence of their own (Titre II Route, "Coureurs U19" and
+# art. 2.1.2). In the 2026 results juniors rode in 98-100 % of the races of these classes, but in fewer than half of
+# those for Elite and Open 1 only (1.12.1, 1.12.4), which stay out. So do the Access-only classes (1.27).
+OPEN_LICENCE = re.compile(r'[12]\.(?:12\.[567]|24(?:\.[012])?|25(?:\.[01])?)')
+OPEN_LICENCE_STATUS = ('Open race: U19 riders with an Open licence start together with adults (FFC class "Open"); '
+                       f'{YEAR} dates published on the FFC calendar.')
+WOMEN_TOO = re.compile(r'\bh ?[/+&-] ?f\b|\bf ?[/+&-] ?h\b|\+ ?f\b|(?:[,+&]|\bet\b) ?(?:\w+ )?(?:femmes?|dames?|feminin\w*)\b'
+                       r'|\bhommes?\b.*\b(?:femmes?|dames?)\b|\b(?:femmes?|dames?)\b.*\bhommes?\b')
+WOMEN = re.compile(r'\b(?:femmes?|dames?|feminin\w*|ladies)\b')
+OTHER_AGES = re.compile(r'\b(?:u ?1[1357]|cadet\w*|minimes?|benjamins?|masters?|gentlem[ae]n|ecoles? de velo)\b')
+
+
+def open_licence_class(code):
+    return OPEN_LICENCE.fullmatch(re.sub(r'\s+', '.', code.strip()).upper()) is not None
+
+
 def open_field(code, name):
-    """(sex, kind) for an FFC open field that U19 riders may enter, else None."""
+    """(sex, kind, status) for an FFC open field that U19 riders may enter, else None."""
     code = re.sub(r'\s+', '.', code.strip()).upper()
+    text = normalized(name)
+    kind = 'Stage race' if code.startswith('2.') else 'Road race'
     if OPEN_FOR_ALL.fullmatch(code):
-        return 'M/Ž', 'Time trial'
-    if OPEN_WOMEN.fullmatch(code) and re.search(r'\b(?:u ?19|juniors?)\b', normalized(name)):
-        return 'U19W', 'Stage race' if code.startswith('2.') else 'Road race'
+        return 'M/Ž', 'Time trial', OPEN_STATUS['M/Ž']
+    if OPEN_WOMEN.fullmatch(code) and re.search(r'\b(?:u ?19|juniors?)\b', text):
+        return 'U19W', kind, OPEN_STATUS['U19W']
+    if open_licence_class(code) and (not OTHER_AGES.search(text) or re.search(r'\bopen|\bu ?19\b|\bjuniors?\b', text)):
+        text = re.sub(r'\bsauf (?:les )?(?:femmes?|dames?)\b', ' ', text)
+        sex = 'M/Ž' if WOMEN_TOO.search(text) else 'U19W' if WOMEN.search(text) else 'U19M'
+        return sex, kind, OPEN_LICENCE_STATUS
     return None
 
 
@@ -151,7 +174,7 @@ def detail(page, url, now):
     if classification:
         sex, kind = classification
     elif opened:
-        sex, kind = opened
+        sex, kind, status = opened
     else:
         sex = explicit_junior_category(page, code)
         if not sex:
@@ -166,7 +189,7 @@ def detail(page, url, now):
     age_only = len(categories) == 1 and re.fullmatch(r'u[ -]?19|juniors?', normalized(categories[0]))
     if categories and not opened and not (classification and age_only) and explicit_junior_category(page, '') != sex:
         return None
-    if kind == 'Road race' and re.search(r'\bcontre[ -]la[ -]montre\b', normalized(name)):
+    if kind == 'Road race' and re.search(r'\bcontre[ -]la[ -]montre\b' + (r'|\bclm\b' if opened else ''), normalized(name)):
         kind = 'Time trial'
     # Explicit gender in the name must not contradict the event code.
     if (sex == 'U19M' and re.search(r'\b(feminin\w*|femmes|women|dames)\b', normalized(name))
@@ -189,5 +212,39 @@ def detail(page, url, now):
     validate(fields, base)
     result = {**edition(base, fields, url, now), 'officialEventId': 'FR-FFC-' + eid}
     if opened:
-        result.update(openRace=1, status=OPEN_STATUS[sex])
+        result.update(openRace=1, status=status)
     return result
+
+
+def is_other_event(race, details):
+    """A listed race of the same name that is not the FFC event of `details`: another number, or the UCI's own race."""
+    number = race.get('officialEventId') or next(
+        ('FR-FFC-' + event_id(race[key]) for key in ('sourceUrl', 'updateSourceUrl') if race.get(key) and event_id(race[key])), None)
+    return race['id'].startswith(UCI_ID) or number is not None and number != details['officialEventId']
+
+
+def nearest_edition(races, date):
+    """The one earlier edition closest to the anniversary; organisers reuse a name for several open races."""
+    def distance(race):
+        earlier, day = dt.date.fromisoformat(race['date']), dt.date.fromisoformat(date)
+        return abs((day - earlier).days - 364 * (day.year - earlier.year)), race['id']
+    return [min(races, key=distance)] if races else []
+
+
+def follow_open_race(details, confirmed, by_id, by_identity, by_official_id, history, url, now):
+    """A published open race keeps its record when the FFC changes its name: the event number stays the same."""
+    known = by_official_id.get(details['officialEventId'], [])
+    if len(known) != 1 or known[0]['id'] not in confirmed or not known[0].get('openRace'):
+        return False
+    race, old, new = known[0], identity(known[0]), identity(details)
+    if old == new or any(in_season(r) for r in by_identity.get(new, [])):
+        return False
+    published = confirmed[race['id']]
+    before = dict(published)
+    for record in (published, race):
+        record.update(name=details['name'], sex=details['sex'], sourceUpdatedAt=now)
+    history['changes'].append({'at': now, 'raceId': race['id'], 'sourceUrl': url, 'adapter': 'ffc-calendar-and-detail-v1',
+                               'before': before, 'after': dict(published)})
+    by_identity[old] = [r for r in by_identity.get(old, []) if r['id'] != race['id']]
+    by_identity.setdefault(new, []).append(race)
+    return True

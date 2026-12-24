@@ -25,6 +25,8 @@ export type U19Race = {
   source2026Id?: string; uciClass?: string; sourceUpdatedAt?: string; updateSourceUrl?: string;
   /** 1 when U19 riders start together with other categories (an open race anyone licensed can enter). */
   openRace?: number;
+  /** Number the national federation gave the event, e.g. "FR-FFC-C4138003034". */
+  officialEventId?: string;
 };
 export type RaceManifest = {
   year: number; asOf: string; sourceMeta: { total: number; cancelled: number; complete: boolean };

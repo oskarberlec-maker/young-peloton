@@ -36,6 +36,14 @@ describe('one record per real event',()=>{
   expect(sameEvent(uci('uci-2027-79986'),ffc('Chrono des Nations','2027-10-18'))).toBe(false);
   expect(sameEvent(uci('uci-2027-80032'),ffc('Grand Prix de Lorient Juniors','2027-08-20'))).toBe(false);
  });
+ it('never takes a French open race for the junior race of the same organiser',()=>{
+  const open=(name:string,number:string,date='2027-10-17')=>({...ffc(name,date),openRace:1,officialEventId:'FR-FFC-'+number});
+  const junior={...ffc('TOUR DU PAYS VOIRONNAIS U19','2027-05-15'),officialEventId:'FR-FFC-1'};
+  expect(sameEvent(junior,open('TOUR DU PAYS VOIRONNAIS OPEN 3 ACCESS 1/2','2','2027-05-15'))).toBe(false);
+  expect(sameEvent(uci('uci-2027-79986'),open('CHRONO DES NATIONS OPEN','3'))).toBe(false);
+  expect(sameEvent(open('PRIX DE LA VILLE','4'),open('PRIX DE LA VILLE - Open 2/3','5'))).toBe(false);
+  expect(sameEvent(open('PRIX DE LA VILLE','4'),open('PRIX DE LA VILLE - Open 2/3','4'))).toBe(true);
+ });
  it('does not add a federation duplicate of a bundled UCI race',()=>{
   const dup=ffc('CHRONO DES NATIONS LES HERBIERS VENDÉE (JUNIORS)','2027-10-17');
   const feed={schemaVersion:1,confirmed2027:{[dup.id]:{...dup,source2026Id:'',sourceUpdatedAt:'2026-11-01T00:00:00Z'}}};

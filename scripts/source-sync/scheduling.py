@@ -2,8 +2,8 @@
 
 Sources that can affect this season's data are checked daily. Sources whose last
 full read found no evidence for it at all are revisited on a weekly rotation, and so
-are FFC events of another class (elite, masters) while the FFC calendar, read every
-day, lists them with the same number, name and dates. Hosts
+are FFC events of another class (elite, masters) and open FFC races, while the FFC calendar,
+read every day, lists them with the same number, name and dates. Hosts
 that refuse access for several consecutive days are parked and probed weekly
 instead of being re-denied (and reported as thousands of deferrals) every day.
 """
@@ -12,6 +12,7 @@ import hashlib
 from urllib.parse import urlsplit
 
 from core import normalized
+from ffc_discovery import open_field
 
 COLD_INTERVAL_DAYS = 7
 HOST_PARK_AFTER_DAYS = 3
@@ -45,9 +46,21 @@ def is_cold(record, reader_version):
 
 def is_settled(record, reader_version):
     """An FFC event page of this season whose class is not a U19 one, with nothing left to review."""
-    return bool(record and record.get('status') == 'ok' and record.get('readerVersion') == reader_version
-                and record.get('ffcNonJunior') and not any(record.get(key) for key in (
+    other = (record or {}).get('ffcNonJunior')
+    return bool(other and record.get('status') == 'ok' and record.get('readerVersion') == reader_version
+                # Read before the Open licence classes counted as open races.
+                and not open_field(other.get('code') or '', other.get('name') or '')
+                and not any(record.get(key) for key in (
                     'observations', 'supportedRecords', 'ffcDetail', 'needsReview', 'reviewReasons')))
+
+
+def settled_open_race(record, reader_version):
+    """What the FFC calendar must keep saying about an open race read without problems, else None."""
+    race = (record or {}).get('ffcDetail') or {}
+    if (not race.get('openRace') or record.get('status') != 'ok' or record.get('readerVersion') != reader_version
+            or record.get('needsReview') or record.get('reviewReasons')):
+        return None
+    return {'eventId': race['officialEventId'].removeprefix('FR-FFC-'), **{key: race[key] for key in ('name', 'date', 'enddate')}}
 
 
 def settled_entry_changed(calendar, url, excluded):

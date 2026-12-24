@@ -22,7 +22,10 @@ def dates_only(body, content_type, race, url, page=None, linked_edition=False):
         if 'html' not in content_type:
             return None
         verified = detail(page if page is not None else Page(body), url, '')
-        if not verified or verified['officialEventId'] != race['officialEventId'] or identity(verified) != identity(race):
+        if not verified or verified['officialEventId'] != race['officialEventId']:
+            return None
+        # Open races often change the licence levels in their names; the event number stays.
+        if identity(verified) != identity(race) and not (verified.get('openRace') and race.get('openRace')):
             return None
         return {'fields': {k: verified[k] for k in ('date', 'enddate')},
                 'adapter': 'ffc-calendar-and-detail-v1', 'confidence': 'exact'}

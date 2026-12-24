@@ -189,6 +189,8 @@ def women_race_known(candidate, races):
     return any(
         race.get('countryCode') == country and SEX.get(race.get('sex')) == 'U19W'
         and in_season(race) and not race.get('duplicate')
+        # An FFC class by licence level is never the UCI junior race of the same organiser.
+        and not (race.get('openRace') and str(race.get('officialEventId', '')).startswith('FR-FFC-'))
         and race['date'] <= candidate['enddate'] and (race.get('enddate') or race['date']) >= candidate['date']
         and tokens & distinctive(race_key(country, race.get('name', '')))
         for race in races)
