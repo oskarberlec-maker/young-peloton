@@ -71,6 +71,10 @@ def gone_redirect(original, final):
     return len(f_path.split('/')) < len(o_path.split('/')) and not f.query
 
 
+# Seconds between two requests to a host, where its robots.txt asks for more than the usual one.
+HOST_PAUSE = {'stats.thebritishcontinental.co.uk': 5.0}
+
+
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, *args, **kwargs):
         return None
@@ -114,7 +118,7 @@ class Fetcher:
                     self.blocked[host] = 'Server Retry-After pause is still active; host sources deferred'
                     raise DeferredSource(self.blocked[host])
                 for attempt in range(3):
-                    time.sleep(max(0, 1.0 - (time.monotonic() - self.last.get(host, 0))))
+                    time.sleep(max(0, HOST_PAUSE.get(host, 1.0) - (time.monotonic() - self.last.get(host, 0))))
                     request_headers = {'User-Agent': UA, 'Accept': 'text/html,application/json,application/pdf;q=0.8,*/*;q=0.5',
                                        **(headers or {})}
                     if data is not None:
