@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ChevronDown, Search, X } from 'lucide-react';
 import { useCopy, type Translations } from '@/lib/i18n';
 
@@ -12,35 +12,44 @@ const COPY: Translations<{ all: string; selected: string; allOptions: string; cl
 
 export type FilterChoice = { value: string; label: string };
 
-export function MultiRaceFilter({label,choices,selected,onChange,searchable=false}:{label:string;choices:FilterChoice[];selected:string[];onChange:(values:string[])=>void;searchable?:boolean}) {
+export function MultiRaceFilter({label,choices,selected,onChange,searchable=false,className=''}:{label:string;className?:string;choices:FilterChoice[];selected:string[];onChange:(values:string[])=>void;searchable?:boolean}) {
   const [open,setOpen]=useState(false);
   const [search,setSearch]=useState('');
   const t=useCopy(COPY);
   const visible=choices.filter(x=>!searchable||x.label.toLowerCase().includes(search.trim().toLowerCase()));
   const summary=selected.length===0?t.all:selected.length===1?(choices.find(x=>x.value===selected[0])?.label||selected[0]):selected.length+' '+t.selected;
-  return <div className="relative min-w-0 text-sm">
-    <span className="mb-1 block font-medium text-slate-800">{label}</span>
-    <button type="button" aria-expanded={open} aria-label={label+': '+summary} onClick={()=>setOpen(!open)}
-      className="flex h-10 w-full items-center justify-between gap-2 rounded-md border border-input bg-background px-3 text-left text-sm text-foreground hover:border-sky-500">
-      <span className="truncate">{summary}</span><ChevronDown size={15} className="shrink-0"/>
+  const box=useRef<HTMLDivElement>(null);
+  const toggle=useRef<HTMLButtonElement>(null);
+  useEffect(()=>{
+    if(!open)return;
+    const outside=(e:PointerEvent)=>{if(!box.current?.contains(e.target as Node))setOpen(false);};
+    const escape=(e:KeyboardEvent)=>{if(e.key==='Escape'){setOpen(false);toggle.current?.focus();}};
+    document.addEventListener('pointerdown',outside);
+    document.addEventListener('keydown',escape);
+    return ()=>{document.removeEventListener('pointerdown',outside);document.removeEventListener('keydown',escape);};
+  },[open]);
+  return <div ref={box} className={`yp-filter ${className}`} data-set={selected.length>0}>
+    <button ref={toggle} type="button" aria-expanded={open} aria-label={label+': '+summary} onClick={()=>setOpen(!open)} className="yp-filter-control">
+      <span className="yp-filter-label">{label}</span>
+      <span className="yp-filter-value"><span className="truncate">{summary}</span><ChevronDown size={17} aria-hidden="true" className={`shrink-0 transition-transform ${open?'rotate-180':''}`}/></span>
     </button>
-    {open&&<div className="absolute left-0 top-full z-30 mt-1 w-full min-w-[220px] rounded-lg border border-slate-200 bg-white p-2 shadow-xl">
-      <div className="flex items-center justify-between gap-2 px-2 pb-2">
-        <span className="text-xs text-slate-500">{selected.length?selected.length+' '+t.selected:t.allOptions}</span>
-        <div className="flex items-center gap-3">
-          <button type="button" onClick={()=>onChange([])} className="text-xs font-medium text-sky-800 hover:underline">{t.clear}</button>
-          <button type="button" onClick={()=>setOpen(false)} className="rounded p-1 hover:bg-slate-100" aria-label={t.close+' '+label}><X size={15}/></button>
+    {open&&<div className="yp-menu">
+      <div className="flex items-center justify-between gap-2 px-2">
+        <span className="text-sm text-ink-soft">{selected.length?selected.length+' '+t.selected:t.allOptions}</span>
+        <div className="flex items-center">
+          <button type="button" onClick={()=>onChange([])} className="min-h-11 px-2 text-sm yp-link">{t.clear}</button>
+          <button type="button" onClick={()=>{setOpen(false);toggle.current?.focus();}} className="grid size-11 place-items-center rounded hover:bg-mist" aria-label={t.close+' '+label}><X size={18}/></button>
         </div>
       </div>
-      {searchable&&<div className="relative mb-2"><Search size={14} className="absolute left-3 top-2.5 text-slate-500"/><input autoFocus={false} value={search} onChange={e=>setSearch(e.target.value)} placeholder={t.search} className="h-9 w-full rounded border border-slate-200 pl-9 pr-2 text-sm" aria-label={t.search}/></div>}
-      <div className="max-h-60 space-y-0.5 overflow-y-auto" role="group" aria-label={label}>
-        {visible.map(choice=><label key={choice.value} className="flex cursor-pointer items-center gap-2 rounded px-2 py-2 text-sm hover:bg-sky-50">
-          <input type="checkbox" checked={selected.includes(choice.value)} onChange={e=>onChange(e.target.checked?[...selected,choice.value]:selected.filter(v=>v!==choice.value))} className="accent-sky-700"/>
+      {searchable&&<div className="relative mb-1"><Search size={16} aria-hidden="true" className="absolute left-3 top-3.5 text-ink-soft"/><input value={search} onChange={e=>setSearch(e.target.value)} placeholder={t.search} className="yp-field !pl-9" aria-label={t.search}/></div>}
+      <div className="max-h-72 overflow-y-auto overscroll-contain" role="group" aria-label={label}>
+        {visible.map(choice=><label key={choice.value} className="yp-menu-option">
+          <input type="checkbox" checked={selected.includes(choice.value)} onChange={e=>onChange(e.target.checked?[...selected,choice.value]:selected.filter(v=>v!==choice.value))}/>
           <span>{choice.label}</span>
         </label>)}
-        {!visible.length&&<p className="px-2 py-3 text-sm text-slate-500">{t.none}</p>}
+        {!visible.length&&<p className="px-2 py-3 text-ink-soft">{t.none}</p>}
       </div>
-      <button type="button" className="mt-2 w-full rounded bg-slate-950 px-3 py-2 text-xs font-semibold text-white" onClick={()=>setOpen(false)}>{t.done}</button>
+      <button type="button" className="yp-button yp-button-solid mt-2 w-full" onClick={()=>{setOpen(false);toggle.current?.focus();}}>{t.done}</button>
     </div>}
   </div>;
 }

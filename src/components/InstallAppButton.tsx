@@ -95,77 +95,76 @@ export function InstallAppButton() {
       type="button"
       disabled={prompting}
       onClick={() => void showInstall()}
-      className="inline-flex items-center gap-1.5 rounded-md border border-sky-200 bg-sky-50 px-3 py-2 text-xs font-semibold text-sky-950 hover:bg-sky-100 disabled:opacity-60"
+      className="yp-tool"
       aria-haspopup="dialog"
     >
-      <Download size={15}/> {prompting ? t('Installing…') : t('Install app')}
+      <Download size={18} aria-hidden="true"/><span className="max-sm:sr-only">{prompting ? t('Installing…') : t('Install app')}</span>
     </button>
     {instructions && <div
       role="presentation"
       onClick={() => setInstructions(false)}
-      className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/60 p-4"
+      className="fixed inset-0 z-[100] flex items-center justify-center bg-ink/70 p-4"
     >
       <section
         role="dialog"
         aria-modal="true"
         aria-labelledby="yp-install-title"
         onClick={event => event.stopPropagation()}
-        className="max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-xl bg-white p-5 text-left text-slate-900 shadow-2xl sm:p-6"
+        className="max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-[6px] bg-white p-5 text-left text-ink sm:p-7"
       >
         <div className="flex items-start justify-between gap-4">
           <div>
-            <p className="text-xs font-semibold uppercase tracking-widest text-sky-700">{t('No account needed')}</p>
-            <h2 id="yp-install-title" className="mt-1 text-xl font-extrabold">{t('Install Young Peloton')}</h2>
-            <p className="mt-1 text-sm text-slate-600">{t('Add Young Peloton to your Home Screen, Start menu or desktop.')}</p>
+            <h2 id="yp-install-title" className="yp-heading">{t('Install Young Peloton')}</h2>
+            <p className="mt-2">{t('Add Young Peloton to your Home Screen, Start menu or desktop.')} {t('No account needed')}.</p>
           </div>
           <button
             type="button"
             onClick={() => setInstructions(false)}
             aria-label={t('Close installation instructions')}
-            className="rounded-md border p-2"
-          ><X size={17}/></button>
+            className="yp-button !px-2.5"
+          ><X size={18}/></button>
         </div>
         <div className="mt-5 grid gap-3 sm:grid-cols-2">
-          <label className="text-xs font-semibold">
+          <label className="font-semibold">
             {t('Browser')}
             <select
               value={environment.browser}
               onChange={event => setEnvironment(previous => ({
                 ...previous, browser: event.target.value as InstallBrowser,
               }))}
-              className="mt-1 block w-full rounded-md border border-slate-300 bg-white px-2 py-2 text-sm"
+              className="yp-field mt-1 font-normal"
               aria-label={t('Choose your browser')}
             >
               {Object.entries(browserLabels).map(([value, name]) => <option key={value} value={value}>{t(name)}</option>)}
             </select>
           </label>
-          <label className="text-xs font-semibold">
+          <label className="font-semibold">
             {t('Device')}
             <select
               value={environment.platform}
               onChange={event => setEnvironment(previous => ({
                 ...previous, platform: event.target.value as InstallPlatform,
               }))}
-              className="mt-1 block w-full rounded-md border border-slate-300 bg-white px-2 py-2 text-sm"
+              className="yp-field mt-1 font-normal"
               aria-label={t('Choose your device')}
             >
               {Object.entries(platformLabels).map(([value, name]) => <option key={value} value={value}>{t(name)}</option>)}
             </select>
           </label>
         </div>
-        <ol className="mt-5 list-decimal space-y-3 pl-5 text-sm leading-6">
+        <ol className="mt-5 list-decimal space-y-3 pl-5">
           {guidance.steps.map((step, index) => <li key={index}>{t(step)}</li>)}
         </ol>
-        <p className="mt-4 rounded-lg bg-sky-50 p-3 text-xs leading-5 text-sky-950">{t(guidance.note)}</p>
-        {message && <p role="status" className="mt-3 text-sm text-amber-800">{message}</p>}
-        <p className="mt-4 text-xs leading-5 text-slate-600">
+        <p className="yp-note mt-5 text-[.9375rem]">{t(guidance.note)}</p>
+        {message && <p role="status" className="mt-3 font-semibold">{message}</p>}
+        <p className="mt-4 text-[.9375rem] text-ink-soft">
           {t('Installing is free. The website still works in every browser even when standalone installation is unavailable. Bookmarks are saved separately by different browsers and may also be separate inside an installed app. Transfer saved races using')}{' '}
           <strong>{t('Saved → Backup (.json) / Restore backup')}</strong>.
         </p>
         <button
           type="button"
           onClick={() => setInstructions(false)}
-          className="mt-4 w-full rounded-md bg-slate-950 px-4 py-2.5 text-sm font-semibold text-white"
+          className="yp-button yp-button-solid mt-5 w-full"
         >{t('Done')}</button>
       </section>
     </div>}

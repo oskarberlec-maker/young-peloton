@@ -1,6 +1,6 @@
 import { createFileRoute, Link } from '@tanstack/react-router';
 import { useEffect, useState } from 'react';
-import { AlertTriangle, Bookmark } from 'lucide-react';
+import { ArrowUpRight, Bookmark, MapPinned } from 'lucide-react';
 import { useRacingSeason } from '@/lib/use-racing-season';
 import { loadU19Race, niceDate, countryLabel, safeUrl, type U19Race } from '@/lib/u19-data';
 import { englishCategory, englishRaceType } from '@/lib/u19-english';
@@ -11,7 +11,10 @@ import { getRaceLevel } from '@/lib/race-level';
 import { ARCHIVE_SEASON, forSeason, openingSeason, seasonOf, seasonOfId } from '@/lib/season';
 import { RaceSourceLinks } from '@/components/ui/RaceSourceLinks';
 import { RaceEntryGuide } from '@/components/RaceEntryGuide';
+import { SiteFooter } from '@/components/SiteFooter';
 import { SiteHeader } from '@/components/SiteHeader';
+import { SeasonRidge } from '@/components/SeasonProfile';
+import { CountrySticker, LevelMark } from '@/components/RaceItinerary';
 import { raceMapUrl } from '@/lib/race-navigation';
 import { sourceLabel } from '@/lib/source-label';
 import { langFromSearch, langLinks, langSearch, localeOf, useLang, withLang, type Translations } from '@/lib/i18n';
@@ -205,57 +208,68 @@ function RacePage() {
 
   const date = (d: string) => niceDate(d, locale, t.dateUnconfirmed);
   const level = race ? raceLevelText(getRaceLevel(race), lang) : null;
+  const dates = race ? date(race.date) + (race.enddate && race.enddate !== race.date ? ' – ' + date(race.enddate) : '') : '';
+  const place = race ? [racePlace(race.place, lang), countryLabel(race.countryCode, race.country, lang)].filter(Boolean).join(', ') : '';
+  const isSaved = race ? saved.includes(race.id) : false;
 
   return <main className="min-h-screen bg-background text-foreground">
-    <SiteHeader />
-    <article className="mx-auto max-w-4xl space-y-5 p-5 py-10">
-      <a href={backUrl} className="text-sky-700 underline">{t.back}</a>
-      {loading && <p role="status">{t.loading}</p>}
-      {error && <p role="alert">{t.loadError} {error}</p>}
-      {!loading && !error && !race && <><h1 className="text-3xl font-bold">{t.notFound}</h1><p className="text-muted-foreground">{t.notFoundText}</p></>}
-      {race && level && <>
-        <p className="text-sm font-semibold text-sky-700">{date(race.date)}{race.enddate && race.enddate !== race.date ? ' – ' + date(race.enddate) : ''}</p>
-        <h1 className="text-4xl font-extrabold">{displayRaceName(race.name)}</h1>
-        <p className="text-lg text-slate-700">{racePlace(race.place, lang)} · {countryLabel(race.countryCode, race.country, lang)}</p>
-        <RaceStatusBadges race={race} />
-        <div className="flex flex-wrap items-center gap-3">
-          <button type="button" className="inline-flex items-center gap-2 rounded-md border px-4 py-2 text-sm font-semibold hover:bg-slate-50" aria-pressed={saved.includes(race.id)} onClick={() => void toggle(race.id, seasonOf(race), race)}><Bookmark size={16} />{saved.includes(race.id) ? t.saved : t.save}</button>
-          <Link to="/season" search={langSearch(lang)} className="text-sm text-sky-700 underline">{t.viewSaved}</Link>
-        </div>
-        {saveError && <p role="alert" className="text-sm text-red-700">{tr(saveError, lang)}</p>}
+    <SiteHeader>
+      <div className="yp-wrap yp-page-title">
+        <a href={backUrl} className="inline-flex min-h-11 items-center font-semibold underline decoration-2 underline-offset-4">{t.back}</a>
+        {loading && <p role="status" className="text-lg">{t.loading}</p>}
+        {error && <p role="alert" className="text-lg">{t.loadError} {error}</p>}
+        {!loading && !error && !race && <><h1 className="yp-title">{t.notFound}</h1><p className="text-lg">{t.notFoundText}</p></>}
+        {race && <>
+          <p className="yp-race-date">{dates}</p>
+          <h1 className="yp-title yp-title-long max-w-[22em]">{displayRaceName(race.name)}</h1>
+          <p className="flex flex-wrap items-center gap-x-3 gap-y-2 text-lg"><CountrySticker code={race.countryCode} />{place}<LevelMark race={race} /></p>
+          <RaceStatusBadges race={race} />
+          <div className="flex flex-wrap items-center gap-3 pt-1">
+            <button type="button" className="yp-button" aria-pressed={isSaved} onClick={() => void toggle(race.id, seasonOf(race), race)}><Bookmark size={18} aria-hidden="true" />{isSaved ? t.saved : t.save}</button>
+            {safeUrl(race.sourceUrl) && <a className="yp-button yp-button-solid" href={race.sourceUrl} target="_blank" rel="noopener noreferrer">{tr(sourceLabel(race.sourceUrl, t.officialSource), lang)}<ArrowUpRight size={18} aria-hidden="true" /></a>}
+          </div>
+          {saveError && <p role="alert" className="font-semibold">{tr(saveError, lang)}</p>}
+        </>}
+      </div>
+      <SeasonRidge date={race?.date} />
+    </SiteHeader>
 
-        <section className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950" aria-labelledby="check-heading">
-          <h2 id="check-heading" className="mb-2 flex items-center gap-2 font-semibold"><AlertTriangle size={16} aria-hidden="true" /> {t.checkTitle}</h2>
-          <ul className="list-disc space-y-1 pl-5">
+    {race && level && <article className="yp-wrap grid gap-x-16 gap-y-12 py-12 lg:grid-cols-[minmax(0,1fr)_340px]">
+      <div className="min-w-0 space-y-12">
+        <dl className="yp-facts">
+          <div><dt>{t.dates}</dt><dd>{dates}</dd></div>
+          <div><dt>{t.location}</dt><dd>{place}
+            <p className="font-normal">{t.mapPosition(race.lat != null && race.lon != null ? `${Number(race.lat).toFixed(4)}, ${Number(race.lon).toFixed(4)} (${race.precision ? tr(race.precision, lang) : t.approximate})` : t.notEstablished)}</p>
+            <a className="mt-2 inline-flex min-h-11 items-center gap-2 yp-link" href={withLang(raceMapUrl(race.id, seasonOf(race), calendarUrl), lang)}><MapPinned size={18} aria-hidden="true" />{t.onMap}</a></dd></div>
+          <div><dt>{t.eligibility}</dt><dd>{raceConfirmation(race.confirmation, lang) || t.notConfirmed}
+            {safeUrl(race.proofUrl) && <p className="font-normal"><a className="yp-link text-ink" href={race.proofUrl} target="_blank" rel="noopener noreferrer">{tr(sourceLabel(race.proofUrl, t.eligibilityEvidence), lang)}</a></p>}</dd></div>
+          <div><dt>{t.category}</dt><dd>{raceCategory(race.sex, lang)}</dd></div>
+          <div><dt>{t.discipline}</dt><dd>{raceType(race.type, lang)}</dd></div>
+          <div><dt>{t.level}</dt><dd>{level.label}<p className="font-normal">{level.subtype}</p>
+            <p className="font-normal">{t.evidence}: {season === ARCHIVE_SEASON ? t.level2026 : forSeason(race.id.startsWith('uci-') ? t.levelUci : t.levelConfirmed, season)} {level.method}. {level.basis}</p></dd></div>
+          {race.sourceUpdatedAt && <div><dt>{t.lastCorrection}</dt><dd>{new Date(race.sourceUpdatedAt).toLocaleString(locale)}{safeUrl(race.updateSourceUrl) && <p className="font-normal"><a className="yp-link text-ink" href={race.updateSourceUrl} target="_blank" rel="noopener noreferrer">{t.changeSource}</a></p>}</dd></div>}
+          <div><dt>{t.status}</dt><dd>{race.state === 'cancelled' ? t.cancelled : race.state === 'merged' ? t.merged : race.state === 'active' ? t.listed : race.state}{race.duplicate ? ', ' + t.duplicate : ''}<p className="font-normal">{raceNote(race.status, lang)}</p></dd></div>
+        </dl>
+        <RaceEntryGuide race={race} />
+      </div>
+
+      <aside className="space-y-10">
+        <section className="yp-panel" aria-labelledby="check-heading">
+          <h2 id="check-heading" className="yp-heading">{t.checkTitle}</h2>
+          <ul className="mt-3 list-disc space-y-2 pl-5">
             <li>{t.checkOrganiser}</li>
             <li>{t.checkListed}</li>
             <li>{t.checkUnverified}</li>
           </ul>
         </section>
-
-        <dl className="grid gap-4 rounded-xl border p-5 sm:grid-cols-2">
-          <div><dt className="text-sm text-muted-foreground">{t.dates}</dt><dd>{date(race.date)}{race.enddate && race.enddate !== race.date ? ' – ' + date(race.enddate) : ''}</dd></div>
-          <div><dt className="text-sm text-muted-foreground">{t.location}</dt><dd>{racePlace(race.place, lang)} · {countryLabel(race.countryCode, race.country, lang)}</dd>
-            <p className="mt-1 text-xs text-muted-foreground">{t.mapPosition(race.lat != null && race.lon != null ? `${Number(race.lat).toFixed(4)}, ${Number(race.lon).toFixed(4)} (${race.precision ? tr(race.precision, lang) : t.approximate})` : t.notEstablished)}</p>
-            <a className="text-sm text-sky-700 underline" href={withLang(raceMapUrl(race.id, seasonOf(race), calendarUrl), lang)}>{t.onMap}</a></div>
-          <div><dt className="text-sm text-muted-foreground">{t.eligibility}</dt><dd>{raceConfirmation(race.confirmation, lang) || t.notConfirmed}</dd></div>
-          <div><dt className="text-sm text-muted-foreground">{t.category}</dt><dd>{raceCategory(race.sex, lang)}</dd></div>
-          <div><dt className="text-sm text-muted-foreground">{t.discipline}</dt><dd>{raceType(race.type, lang)}</dd></div>
-          <div><dt className="text-sm text-muted-foreground">{t.level}</dt><dd className="font-semibold">{level.label}</dd><p className="mt-1 text-sm text-muted-foreground">{level.subtype}</p>
-            <p className="mt-1 text-xs text-muted-foreground"><strong>{t.evidence}:</strong> {season === ARCHIVE_SEASON ? t.level2026 : forSeason(race.id.startsWith('uci-') ? t.levelUci : t.levelConfirmed, season)} {level.method} — {level.basis}</p></div>
-          {race.sourceUpdatedAt && <div><dt className="text-sm text-muted-foreground">{t.lastCorrection}</dt><dd>{new Date(race.sourceUpdatedAt).toLocaleString(locale)}</dd>{safeUrl(race.updateSourceUrl) && <a className="text-sky-700 underline" href={race.updateSourceUrl} target="_blank" rel="noopener noreferrer">{t.changeSource}</a>}</div>}
-          <div><dt className="text-sm text-muted-foreground">{t.status}</dt><dd>{race.state === 'cancelled' ? t.cancelled : race.state === 'merged' ? t.merged : race.state === 'active' ? t.listed : race.state}{race.duplicate ? ' · ' + t.duplicate : ''}</dd><p className="mt-1 text-sm">{raceNote(race.status, lang)}</p></div>
-        </dl>
-
-        <div className="flex flex-wrap gap-4">
-          {safeUrl(race.sourceUrl) && <a className="inline-flex rounded-md bg-slate-950 px-4 py-2 text-sm font-semibold text-white hover:bg-sky-900" href={race.sourceUrl} target="_blank" rel="noopener noreferrer">{tr(sourceLabel(race.sourceUrl, t.officialSource), lang)}</a>}
-          {safeUrl(race.proofUrl) && <a className="inline-flex items-center text-sm text-sky-700 underline" href={race.proofUrl} target="_blank" rel="noopener noreferrer">{tr(sourceLabel(race.proofUrl, t.eligibilityEvidence), lang)}</a>}
+        <section className="yp-panel"><h2 className="yp-subheading">{t.guideTitle}</h2><p className="mt-2 text-[.9375rem] text-ink-soft">{t.guideText}</p><RaceSourceLinks raceId={race.id} /></section>
+        <div className="space-y-4 border-t border-line pt-5">
+          <Link to="/season" search={langSearch(lang)} className="flex w-fit min-h-11 items-center yp-link">{t.viewSaved}</Link>
+          <Link to="/report" search={{ raceId: race.id, raceName: displayRaceName(race.name), ...langSearch(lang) }} className="yp-button">{t.report}</Link>
+          <p className="break-all text-sm text-ink-soft">ID: {race.id}</p>
         </div>
-        <RaceEntryGuide race={race} />
-        <section className="rounded-xl border p-4"><h2 className="text-base font-semibold">{t.guideTitle}</h2><p className="mt-1 text-sm text-muted-foreground">{t.guideText}</p><RaceSourceLinks raceId={race.id} /></section>
-        <p className="font-mono text-xs text-muted-foreground">ID: {race.id}</p>
-        <div className="mt-7 border-t pt-5"><Link to="/report" search={{ raceId: race.id, raceName: displayRaceName(race.name), ...langSearch(lang) }} className="inline-flex rounded-lg border border-amber-300 bg-amber-50 px-4 py-2.5 text-sm font-semibold text-amber-900 hover:bg-amber-100">{t.report}</Link></div>
-      </>}
-    </article>
+      </aside>
+    </article>}
+    <SiteFooter />
   </main>;
 }

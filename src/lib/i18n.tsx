@@ -97,12 +97,13 @@ const LANGUAGE_LABEL: Translations<string> = { en: 'Language', sl: 'Jezik', it: 
 export function LanguageSwitcher({ className = '' }: { className?: string }) {
   const { lang, setLang } = useLang();
   return (
-    <label className={`inline-flex items-center ${className}`}>
+    <label className={`yp-tool yp-language ${className}`}>
       <span className="sr-only">{LANGUAGE_LABEL[lang]}</span>
+      <span aria-hidden="true">{LANGS.find(l => l.code === lang)!.short}</span>
+      <svg viewBox="0 0 12 8" width="11" aria-hidden="true"><path d="M1 1.5l5 5 5-5" fill="none" stroke="currentColor" strokeWidth="2" /></svg>
       <select
         value={lang}
         onChange={e => setLang(e.target.value as Lang)}
-        className="h-9 rounded-md border border-slate-300 bg-white px-2 text-xs font-semibold text-slate-800"
         aria-label={LANGUAGE_LABEL[lang]}
       >
         {LANGS.map(l => <option key={l.code} value={l.code}>{l.short} · {l.label}</option>)}

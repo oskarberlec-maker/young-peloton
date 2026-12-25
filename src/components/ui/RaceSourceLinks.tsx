@@ -12,13 +12,13 @@ export function RaceSourceLinks({raceId}:{raceId:string}) {
     {url: entry?.registrationUrl, label: 'Registration'},
   ].filter((link): link is {url:string;label:string} =>
     typeof link.url === 'string' && /^https?:\/\//i.test(link.url));
-  if (!links.length) return <p className="mt-2 text-xs text-muted-foreground">
+  if (!links.length) return <p className="mt-2 text-[.9375rem]">
     {t('No separate technical guide or registration link is available. Consult the official race source.')}
   </p>;
-  return <div className="mt-2 flex flex-wrap gap-4 text-xs">
+  return <div className="mt-2 flex flex-wrap gap-5">
     {links.map(({url,label}) => <a key={label} href={url} target="_blank"
-      rel="noopener noreferrer" className="inline-flex items-center gap-1 text-sky-700 underline">
-      {t(label)}<ArrowUpRight size={13} aria-hidden="true"/>
+      rel="noopener noreferrer" className="inline-flex min-h-11 items-center gap-1 yp-link">
+      {t(label)}<ArrowUpRight size={16} aria-hidden="true"/>
     </a>)}
   </div>;
 }
