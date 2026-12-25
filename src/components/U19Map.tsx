@@ -22,13 +22,6 @@ function loadLeaflet() {
       document.head.appendChild(link);
     }
   };
-  const clusterStyleId = 'young-peloton-cluster-style';
-  if (!document.getElementById(clusterStyleId)) {
-    const style = document.createElement('style');
-    style.id = clusterStyleId;
-    style.textContent = `.marker-cluster { background:rgba(14,116,144,.26); border-radius:50%; } .marker-cluster div { display:flex; align-items:center; justify-content:center; width:30px; height:30px; margin:5px; border-radius:50%; background:#0e7490; color:white; font-weight:700; font-size:12px; } .marker-cluster-medium div {background:#0369a1} .marker-cluster-large div {background:#164e63}`;
-    document.head.appendChild(style);
-  }
   const script = (src: string) => new Promise<void>((resolve,reject) => {
     if ((src.endsWith('/leaflet.js') && (window as any).L) || (src.endsWith('/leaflet.markercluster.js') && (window as any).L?.markerClusterGroup)) return resolve();
     const s = document.createElement('script'); s.src=src; s.async=true;
@@ -89,10 +82,9 @@ export function U19Map({races,returnTo='/',focusRaceId}:{races:U19Race[];returnT
     const markers=locations.map(point=>{
       const count=point.races.length;
       const size=count>100?24:count>10?20:16;
-      const fill=point.precision==='country'?'#efbd79':'#39b6c8';
-      const outline=point.precision==='country'?'#b87933':'#125f78';
+      const fill=point.precision==='country'?'#ffb000':'#16ddf8';
       const icon=L.divIcon({className:'',iconSize:[size,size],iconAnchor:[size/2,size/2],
-        html:`<span style="display:block;width:${size}px;height:${size}px;border-radius:50%;background:${fill};border:2px solid ${outline};box-shadow:0 1px 5px #0005"></span>`});
+        html:`<span style="display:block;width:${size}px;height:${size}px;border-radius:50%;background:${fill};border:3px solid #061638"></span>`});
       const marker=L.marker([point.lat,point.lon],{icon});
       marker.on('click',()=>{setSelected(point);setSelectedLimit(40);requestAnimationFrame(()=>document.getElementById('selected-map-location')?.scrollIntoView({behavior:'smooth',block:'nearest'}));});
       return marker;
@@ -106,24 +98,24 @@ export function U19Map({races,returnTo='/',focusRaceId}:{races:U19Race[];returnT
   const listed=selected?.races.slice(0,selectedLimit)||[];
   const locatedCount=useMemo(()=>races.filter(r=>mappedRaceLocation(r)!==null).length,[races]);
   return <div className="space-y-4">
-    <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-muted-foreground"><span>{t('{places} mapped places · {races} race records with approximate map markers',{places:locations.length.toLocaleString(locale),races:locatedCount.toLocaleString(locale)})}</span><span>{t('Dots show approximate locations, not verified start lines. Amber = country-level only.')}</span></div>
-    {error&&<p role="alert" className="text-red-600">{t('Map unavailable:')} {error}</p>}
-    <div ref={holder} className="h-[440px] md:h-[580px] w-full rounded-xl border border-border bg-muted" aria-label={t('Map of European U19 race locations')} />
-    <p className="text-xs text-muted-foreground">{t('Geocoding supplied in the source archive (GeoNames / Natural Earth). Map tiles © OpenStreetMap contributors. Zoom in or select a marker to inspect races at that location.')}</p>
-    {races.some(r=>seasonOf(r)!==ARCHIVE_SEASON)&&<p className="text-xs text-muted-foreground">{t('Markers use archived approximate locations when available; otherwise races are placed near the country centre and shown in amber. Neither is a confirmed starting point.')}</p>}
-    {selected&&<section id="selected-map-location" className="rounded-xl border border-border p-4" aria-live="polite">
-      <div className="flex items-center justify-between gap-3"><h3 className="text-lg font-bold">{t('{place} — {n} race records',{place:selected.place,n:selected.races.length})}</h3><button className="text-sm underline" onClick={()=>setSelected(null)}>{t('Close')}</button></div>
-      {selected.precision==='country'&&<p className="text-amber-700 text-sm">{t('Only a country-level location is known for these records.')}</p>}
-      <div className="mt-3 grid gap-2 sm:grid-cols-2">
-        {listed.map(r=><div key={r.id} className="rounded-md border border-border px-3 py-2 text-sm">
-          <Link to="/race/$raceId" params={{raceId:r.id}} search={raceSearch} className="font-semibold text-sky-800 underline">{displayRaceName(r.name)}</Link><div className="text-muted-foreground">{niceDate(r.date,locale,t('Date unconfirmed'))} · {raceCategory(r.sex,lang)}{r.type?` · ${raceType(r.type,lang)}`:''}</div>
-          <div className="text-xs text-muted-foreground">{raceConfirmation(r.confirmation,lang)}</div>
+    <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-1 text-[.9375rem] text-ink-soft"><span>{t('{places} mapped places · {races} race records with approximate map markers',{places:locations.length.toLocaleString(locale),races:locatedCount.toLocaleString(locale)})}</span><span>{t('Dots show approximate locations, not verified start lines. Amber = country-level only.')}</span></div>
+    {error&&<p role="alert" className="font-semibold text-flamme">{t('Map unavailable:')} {error}</p>}
+    <div ref={holder} className="yp-map" aria-label={t('Map of European U19 race locations')} />
+    <p className="max-w-[90ch] text-sm text-ink-soft">{t('Geocoding supplied in the source archive (GeoNames / Natural Earth). Map tiles © OpenStreetMap contributors. Zoom in or select a marker to inspect races at that location.')}</p>
+    {races.some(r=>seasonOf(r)!==ARCHIVE_SEASON)&&<p className="max-w-[90ch] text-sm text-ink-soft">{t('Markers use archived approximate locations when available; otherwise races are placed near the country centre and shown in amber. Neither is a confirmed starting point.')}</p>}
+    {selected&&<section id="selected-map-location" className="yp-panel" aria-live="polite">
+      <div className="flex items-center justify-between gap-3"><h3 className="yp-heading">{t('{place} — {n} race records',{place:selected.place,n:selected.races.length})}</h3><button type="button" className="min-h-11 yp-link" onClick={()=>setSelected(null)}>{t('Close')}</button></div>
+      {selected.precision==='country'&&<p className="mt-1 text-ink-soft">{t('Only a country-level location is known for these records.')}</p>}
+      <div className="mt-4 grid gap-x-10 sm:grid-cols-2">
+        {listed.map(r=><div key={r.id} className="border-t border-line py-4">
+          <Link to="/race/$raceId" params={{raceId:r.id}} search={raceSearch} className="text-[1.0625rem] font-bold hover:underline">{displayRaceName(r.name)}</Link><div className="text-ink-soft">{niceDate(r.date,locale,t('Date unconfirmed'))} · {raceCategory(r.sex,lang)}{r.type?` · ${raceType(r.type,lang)}`:''}</div>
+          <div className="text-[.9375rem] text-ink-soft">{raceConfirmation(r.confirmation,lang)}</div>
           <RaceStatusBadges race={r} className="mt-1" />
-          <Link to="/race/$raceId" params={{raceId:r.id}} search={raceSearch} className="mr-4 inline-block py-2 text-sky-800 underline">{t('View race details →')}</Link>
-          {safeUrl(r.sourceUrl)&&<a className="text-sky-700 underline" href={r.sourceUrl} target="_blank" rel="noopener noreferrer">{tr(sourceLabel(r.sourceUrl),lang)} ↗</a>}
+          <Link to="/race/$raceId" params={{raceId:r.id}} search={raceSearch} className="mr-5 inline-flex min-h-11 items-center yp-link">{t('View race details →')}</Link>
+          {safeUrl(r.sourceUrl)&&<a className="inline-flex min-h-11 items-center yp-link" href={r.sourceUrl} target="_blank" rel="noopener noreferrer">{tr(sourceLabel(r.sourceUrl),lang)} ↗</a>}
         </div>)}
       </div>
-      {selected.races.length>listed.length&&<button type="button" onClick={()=>setSelectedLimit(n=>n+40)} className="mt-3 rounded-md border px-3 py-2 text-sm">{t('Show more races ({n} remaining)',{n:selected.races.length-listed.length})}</button>}
+      {selected.races.length>listed.length&&<button type="button" onClick={()=>setSelectedLimit(n=>n+40)} className="yp-button mt-3">{t('Show more races ({n} remaining)',{n:selected.races.length-listed.length})}</button>}
     </section>}
   </div>;
 }

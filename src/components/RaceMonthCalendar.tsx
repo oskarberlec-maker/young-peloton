@@ -1,12 +1,11 @@
-import { useEffect, useMemo, useState } from 'react';
-import { Bookmark, ChevronLeft, ChevronRight, CalendarDays } from 'lucide-react';
-import { Link } from '@tanstack/react-router';
-import { niceDate, countryLabel, type U19Race } from '@/lib/u19-data';
-import { getRaceLevel } from '@/lib/race-level';
-import { langSearch, useLang } from '@/lib/i18n';
-import { raceLevelText, racePlace, useT } from '@/lib/translate';
+import { useEffect, useMemo, useState, type CSSProperties } from 'react';
+import { Bookmark, ChevronLeft, ChevronRight } from 'lucide-react';
+import type { U19Race } from '@/lib/u19-data';
+import { useLang } from '@/lib/i18n';
+import { useT } from '@/lib/translate';
 import { displayRaceName } from '@/lib/race-name';
-import { RaceStatusBadges } from '@/components/RaceStatusBadges';
+import { RaceItinerary } from '@/components/RaceItinerary';
+import { raceCount } from '@/lib/season-profile';
 
 const pad = (n: number) => String(n).padStart(2, '0');
 const firstOfMonth = (year:number,month:number) => `${year}-${pad(month)}-01`;
@@ -29,8 +28,6 @@ export function RaceMonthCalendar({ races, year, saved, onToggleSaved, returnTo 
   // 1 March 2027 is a Monday.
   const WEEKDAYS = useMemo(() => Array.from({ length: 7 }, (_, i) =>
     new Intl.DateTimeFormat(locale, { weekday: 'short', timeZone: 'UTC' }).format(new Date(Date.UTC(2027, 2, 1 + i)))), [locale]);
-  const date = (d: string) => niceDate(d, locale, t('Date unconfirmed'));
-  const raceSearch = { ...(returnTo ? { returnTo } : {}), ...langSearch(lang) };
   const [month,setMonth]=useState(1);
   const [selectedDay,setSelectedDay]=useState('');
   const [showAll,setShowAll]=useState(false);
@@ -75,6 +72,7 @@ export function RaceMonthCalendar({ races, year, saved, onToggleSaved, returnTo 
     return day>=1&&day<=daysInMonth?day:null;
   });
   const chosen=dayMap.get(activeDay)||[];
+  const busiest=Math.max(1,...Array.from(dayMap.values(),items=>items.length));
   const visibleChosen=showAll?chosen:chosen.slice(0,10);
   const currentMonthTotal=races.filter(r=>r.date<=last && (r.enddate>=r.date?r.enddate:r.date)>=first).length;
   const savedMonthCount=races.filter(r=>bookmarked.has(r.id)&&r.date<=last&&(r.enddate>=r.date?r.enddate:r.date)>=first).length;
@@ -92,92 +90,59 @@ export function RaceMonthCalendar({ races, year, saved, onToggleSaved, returnTo 
     setShowAll(false);
   };
   const renderDay=(day:number|null,key:string,compact:boolean)=>{
-    if(!day)return <div key={key} aria-hidden="true" className={compact?'rounded-lg bg-slate-50':'min-h-[95px] border-b border-r bg-slate-50/50'}/>;
+    if(!day)return <div key={key} aria-hidden="true" className="yp-cal-day pointer-events-none"/>;
     const iso=prefix+pad(day),events=dayMap.get(iso)||[];
     const savedEvents=events.filter(r=>bookmarked.has(r.id)).length;
-    const active=iso===activeDay;
-    return <button key={iso} type="button" aria-pressed={active}
+    return <button key={iso} type="button" aria-pressed={iso===activeDay} className="yp-cal-day"
+      style={{'--load':events.length/busiest} as CSSProperties}
       aria-label={t('{day} {month}: {n} races, {saved} saved',{day,month:MONTHS[month-1]!,n:events.length,saved:savedEvents})}
-      onClick={()=>select(iso)}
-      className={compact
-        ? `min-w-0 rounded-xl border px-1 py-3 text-center transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-700 ${active?'border-sky-600 bg-sky-700 text-white':'border-slate-200 bg-white text-slate-900'}`
-        : `min-h-[100px] min-w-0 border-b border-r p-2 text-left transition hover:bg-sky-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-700 ${active?'bg-sky-100 ring-2 ring-inset ring-sky-600':'bg-white'}`}>
-      <span className={compact?'block text-base font-bold tabular-nums':'block text-sm font-bold tabular-nums'}>{day}</span>
-      {events.length>0&&<span className={compact
-        ? `mx-auto mt-2 block w-fit rounded-md px-1.5 py-0.5 text-[11px] font-bold ${active?'bg-white/20 text-white':'bg-sky-100 text-sky-900'}`
-        :'mt-2 inline-block rounded-md bg-sky-100 px-2 py-0.5 text-xs font-semibold text-sky-900'}>
-        {events.length}</span>}
-      {!compact&&events.length>0&&<span className="mt-1 block truncate text-xs text-slate-600">{displayRaceName(events[0]?.name)}</span>}
-      {savedEvents>0&&<span className={compact?'mx-auto mt-1 block h-1.5 w-1.5 rounded-full bg-amber-400':'mt-1 block truncate text-[11px] font-bold text-amber-700'}>{compact?'':t('{n} saved',{n:savedEvents})}</span>}
+      onClick={()=>select(iso)}>
+      <span className="yp-cal-number">{day}</span>
+      {events.length>0&&<span className="yp-cal-count">{compact?events.length:raceCount(events.length,lang,locale)}</span>}
+      {!compact&&events.length>0&&<span className="yp-cal-name">{displayRaceName(events[0]?.name)}</span>}
+      {savedEvents>0&&<span className="yp-cal-saved"><Bookmark aria-hidden="true"/></span>}
     </button>;
   };
+  const arrow=(direction:-1|1,label:string,disabled:boolean,onClick:()=>void)=>
+    <button type="button" disabled={disabled} onClick={onClick} aria-label={label} className="yp-button !px-2.5">{direction<0?<ChevronLeft size={20}/>:<ChevronRight size={20}/>}</button>;
 
-  return <section aria-label={t('Race calendar')} className="space-y-4">
-    <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4">
+  return <section aria-label={t('Race calendar')} className="space-y-5">
+    <div className="flex flex-wrap items-center justify-between gap-3">
       <div>
-        <h3 className="flex items-center gap-2 text-xl font-bold text-slate-950"><CalendarDays size={21}/> {MONTHS[month-1]} {year}</h3>
-        <p className="mt-1 text-sm text-slate-600">{t('{n} matching races · {saved} saved',{n:currentMonthTotal,saved:savedMonthCount})}</p>
+        <h3 className="yp-heading">{MONTHS[month-1]} {year}</h3>
+        <p className="mt-1 text-ink-soft">{t('{n} matching races · {saved} saved',{n:currentMonthTotal,saved:savedMonthCount})}</p>
       </div>
       <div className="flex items-center gap-2">
-        <button type="button" disabled={month===1} onClick={()=>changeMonth(month-1)} aria-label={t('Previous month')}
-          className="rounded-lg border border-slate-300 p-2.5 disabled:opacity-30"><ChevronLeft size={19}/></button>
-        <select aria-label={t('Calendar month')} value={month} onChange={e=>changeMonth(Number(e.target.value))}
-          className="h-11 rounded-lg border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-900">
+        {arrow(-1,t('Previous month'),month===1,()=>changeMonth(month-1))}
+        <select aria-label={t('Calendar month')} value={month} onChange={e=>changeMonth(Number(e.target.value))} className="yp-field !w-auto font-semibold">
           {MONTHS.map((name,i)=><option key={name} value={i+1}>{name}</option>)}
         </select>
-        <button type="button" disabled={month===12} onClick={()=>changeMonth(month+1)} aria-label={t('Next month')}
-          className="rounded-lg border border-slate-300 p-2.5 disabled:opacity-30"><ChevronRight size={19}/></button>
+        {arrow(1,t('Next month'),month===12,()=>changeMonth(month+1))}
       </div>
     </div>
-    <div className="rounded-xl border border-slate-200 bg-white p-3 sm:hidden">
+    <div className="sm:hidden">
       <div className="mb-3 flex items-center justify-between gap-2">
-        <p className="text-sm font-semibold text-slate-700">{t('Select a day · Week {n}',{n:Math.floor((firstWeekday+selectedNumber-1)/7)+1})}</p>
+        <p className="font-semibold">{t('Select a day · Week {n}',{n:Math.floor((firstWeekday+selectedNumber-1)/7)+1})}</p>
         <div className="flex items-center gap-2">
-          <button type="button" onClick={()=>changeWeek(-1)} aria-label={t('Previous week')}
-            disabled={month===1&&selectedNumber<=7}
-            className="rounded-lg border border-slate-300 p-2 disabled:opacity-30"><ChevronLeft size={17}/></button>
-          <button type="button" onClick={()=>changeWeek(1)} aria-label={t('Next week')}
-            disabled={month===12&&selectedNumber>24}
-            className="rounded-lg border border-slate-300 p-2 disabled:opacity-30"><ChevronRight size={17}/></button>
+          {arrow(-1,t('Previous week'),month===1&&selectedNumber<=7,()=>changeWeek(-1))}
+          {arrow(1,t('Next week'),month===12&&selectedNumber>24,()=>changeWeek(1))}
         </div>
       </div>
-      <div className="grid grid-cols-7 gap-1">
-        {WEEKDAYS.map((name,i)=><span key={i} className="text-center text-xs font-semibold text-slate-500">{name}</span>)}
-        {weekDays.map((day,i)=>renderDay(day,'week-'+i,true))}
-      </div>
-      <p className="mt-3 text-xs text-slate-500">{t('Browse weeks with the arrows, or choose a month above. Numbers show matching races; an amber dot means a saved race.')}</p>
+      <div className="yp-cal"><div className="yp-cal-week">
+        {WEEKDAYS.map((name,i)=><span key={i} className="yp-cal-head">{name}</span>)}
+      </div><div className="yp-cal-week">{weekDays.map((day,i)=>renderDay(day,'week-'+i,true))}</div></div>
+      <p className="mt-3 text-[.9375rem] text-ink-soft">{t('Browse weeks with the arrows, or choose a month above. Numbers show matching races; a yellow bookmark means a saved race.')}</p>
     </div>
-    <div className="hidden overflow-hidden rounded-xl border border-slate-200 bg-white sm:block">
-      <div className="grid grid-cols-7 border-b bg-slate-50">
-        {WEEKDAYS.map((day,i)=><div key={i} className="px-2 py-3 text-center text-xs font-semibold text-slate-700">{day}</div>)}
-      </div>
-      <div className="grid grid-cols-7">{cells.map((day,i)=>renderDay(day,'cell-'+i,false))}</div>
+    <div className="yp-cal hidden sm:block">
+      <div className="yp-cal-week">{WEEKDAYS.map((day,i)=><div key={i} className="yp-cal-head">{day}</div>)}</div>
+      {Array.from({length:cells.length/7},(_,week)=><div key={week} className="yp-cal-week">{cells.slice(week*7,week*7+7).map((day,i)=>renderDay(day,'cell-'+(week*7+i),false))}</div>)}
     </div>
-    <div className="rounded-xl border border-slate-200 bg-white p-4 sm:p-5" aria-live="polite">
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h4 className="text-lg font-bold text-slate-950">{date(activeDay)}</h4>
-          <p className="text-sm text-slate-600">{chosen.length===1?t('1 matching race on this day'):t('{n} matching races on this day',{n:chosen.length})}</p>
-        </div>
-        <span className="rounded-full bg-sky-50 px-3 py-1 text-xs font-semibold text-sky-800">{new Intl.DateTimeFormat(locale,{day:'numeric',month:'long',timeZone:'UTC'}).format(new Date(Date.UTC(year,month-1,selectedNumber)))}</span>
-      </div>
-      {chosen.length===0&&<p className="rounded-lg bg-slate-50 p-4 text-sm text-slate-600">{t('No races match your filters on this day. Try another date or adjust filters above.')}</p>}
-      <div className="space-y-3">
-        {visibleChosen.map(r=><article key={r.id} className="flex flex-col gap-3 rounded-lg border border-slate-200 p-3 sm:flex-row sm:items-center sm:justify-between sm:p-4">
-          <div className="min-w-0 flex-1">
-            <Link to="/race/$raceId" params={{raceId:r.id}} search={raceSearch} className="font-semibold text-slate-950 hover:text-sky-800 hover:underline">{displayRaceName(r.name)}</Link>
-            <p className="mt-1 text-sm text-slate-600">{racePlace(r.place,lang)} · {countryLabel(r.countryCode,r.country,lang)} · {raceLevelText(getRaceLevel(r),lang).label}</p>
-            <p className="mt-1 text-xs text-slate-500">{date(r.date)}{r.enddate&&r.enddate!==r.date?' – '+date(r.enddate):''}</p>
-            <RaceStatusBadges race={r} className="mt-2" />
-          </div>
-          <button type="button" onClick={()=>void onToggleSaved(r.id,year,r)}
-            className={`inline-flex items-center justify-center gap-2 self-start rounded-lg border px-3 py-2 text-sm font-semibold sm:self-auto ${bookmarked.has(r.id)?'border-amber-300 bg-amber-50 text-amber-900':'border-slate-300 bg-white text-slate-700'}`}>
-            <Bookmark size={16}/>{bookmarked.has(r.id)?t('Saved'):t('Save')}
-          </button>
-        </article>)}
-      </div>
-      {chosen.length>10&&<button type="button" onClick={()=>setShowAll(!showAll)}
-        className="mt-4 rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold text-sky-800">
+    <div aria-live="polite" className="pt-4">
+      <h4 className="yp-heading">{new Intl.DateTimeFormat(locale,{weekday:'long',day:'numeric',month:'long',timeZone:'UTC'}).format(new Date(Date.UTC(year,month-1,selectedNumber))).replace(/^\p{Ll}/u,c=>c.toLocaleUpperCase(locale))}</h4>
+      <p className="mt-1 text-ink-soft">{chosen.length===1?t('1 matching race on this day'):t('{n} matching races on this day',{n:chosen.length})}</p>
+      {chosen.length===0?<p className="yp-note mt-4">{t('No races match your filters on this day. Try another date or adjust filters above.')}</p>
+        :<div className="mt-4 border-t-[3px] border-ink"><RaceItinerary months={false} races={visibleChosen} saved={saved} onToggle={r=>void onToggleSaved(r.id,year,r)} returnTo={returnTo}/></div>}
+      {chosen.length>10&&<button type="button" onClick={()=>setShowAll(!showAll)} className="yp-button mt-5">
         {showAll?t('Show fewer races'):t('Show all {n} races',{n:chosen.length})}
       </button>}
     </div>
