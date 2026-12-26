@@ -58,8 +58,8 @@ def settled_open_race(record, reader_version):
     """What the FFC calendar must keep saying about an open race read without problems, else None."""
     race = (record or {}).get('ffcDetail') or {}
     if (not race.get('openRace') or record.get('status') != 'ok' or record.get('readerVersion') != reader_version
-            or record.get('needsReview') or record.get('reviewReasons')):
-        return None
+            or record.get('needsReview') or record.get('reviewReasons') or race.get('lat') is None):
+        return None  # without a position: read before the reader knew the map of the event page
     return {'eventId': race['officialEventId'].removeprefix('FR-FFC-'), **{key: race[key] for key in ('name', 'date', 'enddate')}}
 
 

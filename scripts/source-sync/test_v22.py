@@ -18,6 +18,8 @@ from core import Page
 from test_ffc_discovery import BODIES, NOW, PARENT, URLS
 from uci_discovery import women_race_known
 
+# As on every event page: the map with the town of the race.
+MAP = '<div id="map"><div class="map-marker" lat="46,78912" lng="1,20345">Le 06/03/2027 - Route</div></div>'
 U19_NAME = 'Classic Coeur de Brenne U19'
 OPEN_NAME = 'Classic Coeur de Brenne - Open 2/3'
 CARDS = [a for a in re.findall(r'<a\b.*?</a>', BODIES['march'], re.S) if 'brenne' in a or '/4877114003/' in a]
@@ -25,7 +27,7 @@ ROW = {'countryCode': 'FR', 'proofUrl': '', 'resultUrl': '', 'bucket': 'conditio
 
 
 def open_page(name=OPEN_NAME, code='1.25.0'):
-    return BODIES['brenne'].replace('1.14.0', code).replace(U19_NAME, name)
+    return BODIES['brenne'].replace('1.14.0', code).replace(U19_NAME, name) + MAP
 
 
 class OpenClasses(unittest.TestCase):
