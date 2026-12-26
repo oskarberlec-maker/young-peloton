@@ -1126,6 +1126,8 @@ class CyclingAustria:
     """
     name, country, adapter = 'Cycling Austria', 'AT', 'national-calendar-cycling-austria-v1'
     host, id_prefix = 'cyclingaustria.at', 'CA'
+    # With index.php the address works whether or not the site rewrites its URLs; /kalender alone was gone on 26 December 2026.
+    PAGE = f'https://{host}/index.php/kalender?view=events'
     classes_from_detail = True
     MONTHS = {m: i for i, m in enumerate(('januar', 'februar', 'marz', 'april', 'mai', 'juni', 'juli', 'august',
                                            'september', 'oktober', 'november', 'dezember'), 1)} | {'janner': 1}
@@ -1138,11 +1140,11 @@ class CyclingAustria:
     CATEGORY = re.compile(r'\b(?:men|women|herren|damen|mannlich|weiblich|u ?\d\d|elite|juniors?|junioren|amateure?|masters?)\b')
 
     def seeds(self):
-        return [f'https://{self.host}/kalender?view=events&page=1']
+        return [f'{self.PAGE}&page=1']
 
     def covers(self, url):
         p = urlsplit(url)
-        return (p.hostname, p.path.rstrip('/')) in ((self.host, '/kalender'), ('www.' + self.host, '/kalender'))
+        return p.hostname in (self.host, 'www.' + self.host) and p.path.rstrip('/') in ('/kalender', '/index.php/kalender')
 
     def event_page(self, url):
         return False
@@ -1181,9 +1183,9 @@ class CyclingAustria:
                                   pending=bool(state) and state.group(1) == 'antrag', cancelled=False,
                                   place='', region=next((c for c in classes if c in self.STATES), ''),
                                   sourceUrl=f'https://{self.host}/index.php?option=com_events&view=event&id={eid.group(1)}',
-                                  calendarUrl=f'https://{self.host}/kalender?view=events'))
+                                  calendarUrl=self.PAGE))
         page = int(parse_qs(urlsplit(url).query).get('page', ['1'])[0])
-        more = [f'https://{self.host}/kalender?view=events&page={page + 1}'] if len(items) >= 20 else []
+        more = [f'{self.PAGE}&page={page + 1}'] if len(items) >= 20 else []
         return entries, more
 
     def needs_detail(self, entry):
