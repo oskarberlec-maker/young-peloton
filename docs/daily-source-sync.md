@@ -787,3 +787,31 @@ of the archive with a U19 class. "Annulé" before the town or name is a cancelle
 by its title ("GP BECCO", Jemeppe-sur-Meuse). With `same_day_same_race` a reader takes a published race of the same
 sex and day for its own when the town or two distinctive name words agree (`same_race_and_day`), unless its
 calendar lists that race under another number.
+
+## Where the races are (26 December 2026)
+
+Half of the published races had no position, so the map showed them all on one amber dot in the middle of their
+country. The last step of a run (`locate` in `locations.py`) now fills `lat`, `lon` and `precision`; `locationsFilled`
+in `status.json` counts the races it changed.
+
+**France.** Every FFC event page has a small map with the town of the race, by the FFC's own note "pas l'endroit
+précis mais la ville de la compétition". Its point is used as it is. The place of these races was only the department;
+when a commune within 12 km of the point is in the name of the race ("GRAND PRIX DE LA VILLE DE ROANNE"), it becomes
+the place and the department the region. The nearest commune alone is not used: in 50 of 119 cases it was a neighbour.
+A position from the last edition stays until the FFC's point is more than 15 km away. An open race stored without a
+position is read again the same day instead of waiting for its weekly turn.
+
+**Other countries.** The calendars name a town, and `data/places.tsv.gz` knows where it is. The list has the places of
+GeoNames (CC BY 4.0): towns above 500 inhabitants everywhere, communes or villages where a calendar names them, and
+places of the 2026 archive that GeoNames does not settle. `build_places.py` makes it by hand from the GeoNames
+downloads; the daily run only reads it. The rules are strict, because a wrong pin is worse than none:
+
+- the region of the calendar decides ("Viella" in Asturias is not Viella in Lleida);
+- without a region a name counts when it has one meaning, or one that is ten times larger than the others;
+- a name of several towns gives the first one, but none when they are more than 100 km apart.
+
+Checked on 1,990 places of the 2026 archive outside France: 1,419 found, 1,399 of them within 15 km of the known
+position. Among the other 20 are errors of the archive, such as La Palma (Murcia) placed in Huelva.
+
+**No news for visitors.** `history.json` drives the push notifications and the digest, so these changes are only
+counted and not listed there.

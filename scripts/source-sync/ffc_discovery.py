@@ -163,6 +163,21 @@ def open_field(code, name):
     return None
 
 
+def town_point(page):
+    """(lat, lon) of the town of the race, from the event page's own map ("46,09195"), or None."""
+    points = set()
+    for pair in page.map_points:
+        try:
+            points.add(tuple(round(float(value.replace(',', '.')), 5) for value in pair))
+        except ValueError:
+            return None
+    if len(points) != 1:
+        return None
+    (lat, lon), = points
+    # Metropolitan France, like the races themselves; 0,0 is a missing address.
+    return (lat, lon) if 41 <= lat <= 51.5 and -5.5 <= lon <= 10 else None
+
+
 def detail(page, url, now):
     """Prove one header, metropolitan location, U19 road code, season and ID."""
     header = _event_header(page, url)
@@ -213,6 +228,8 @@ def detail(page, url, now):
     result = {**edition(base, fields, url, now), 'officialEventId': 'FR-FFC-' + eid}
     if opened:
         result.update(openRace=1, status=status)
+    if point := town_point(page):
+        result.update(lat=point[0], lon=point[1], precision='town')
     return result
 
 

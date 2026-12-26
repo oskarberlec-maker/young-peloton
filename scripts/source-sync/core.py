@@ -89,6 +89,7 @@ class Page(HTMLParser):
         self.anchor = None
         self.sidebar_depth = 0
         self.sidebar_lines = set()
+        self.map_points = []
         self.feed(text)
         self.event_fields = EventFields(text).fields
 
@@ -99,6 +100,8 @@ class Page(HTMLParser):
                 self.props[a['data-component']] = json.loads(a['data-props'])
             except (ValueError, TypeError):
                 pass
+        if 'map-marker' in (a.get('class') or '').split() and a.get('lat') and a.get('lng'):
+            self.map_points.append((a['lat'], a['lng']))
         if tag in ('script', 'style'):
             self.skip += 1
         if tag == 'div':

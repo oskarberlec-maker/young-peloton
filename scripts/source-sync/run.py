@@ -27,6 +27,7 @@ from conflicts import reconcile
 from ffc_discovery import event_id as ffc_event_id, calendar_entries as ffc_entries, detail as ffc_detail, non_junior_detail, follow_open_race, is_other_event, nearest_edition
 from confirmations import edition as new_edition
 from calendar_changes import apply_cancellations
+from locations import ffc_points, locate
 from national_calendars import read_calendars, fetch_details, plan as national_plan, covered as national_reader_for, calendar_event_page, event_sources, READERS as NATIONAL_READERS, fill_places, tidy_new_races, edition_2027
 from relevance import prune, protected
 
@@ -833,6 +834,7 @@ def run(args):
     counts['newRacesTidied'] = len(tidy_new_races(confirmed, now, history))
     counts['placesFilled'] = len(fill_places(confirmed, national_places, now, history))
     counts['emptyTextRepaired'] = len(repair_empty_text(confirmed))
+    counts['locationsFilled'] = len(locate(confirmed, ffc_points(state['sources'])))
 
     # A source-wide template change should not rewrite many races at once.
     from collections import Counter
