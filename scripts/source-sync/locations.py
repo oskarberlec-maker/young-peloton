@@ -17,11 +17,16 @@ from core import normalized
 from ffc_discovery import event_id
 
 FILE = Path(__file__).with_name('data') / 'places.tsv.gz'
+DEPARTMENTS = FILE.with_name('departments.tsv')
 # kind: a town (t), a village (v), or a place of the 2026 archive: a town (k) or an area (a).
 Place = collections.namedtuple('Place', 'kind name lat lon population regions')
+# A French department whose name has several words ("Hautes-Alpes"; "Nord" or "Landes" mean other things too):
+# the middle of its communes, and how far the farthest one is.
+Department = collections.namedtuple('Department', 'name lat lon radius')
 SAME_TOWN_KM = 12  # the FFC's point is the middle of a commune, not its town hall
 MOVED_KM = 15
 STAGE_KM = 100
+NEXT_DOOR_KM = 25  # a race named after a department may start just outside it
 # "S. João de Ver", "St. Pölten" and "Sankt Pölten": one word for a saint.
 WORDS = {**dict.fromkeys(('s', 'st', 'saint', 'sankt', 'sint', 'san', 'sant', 'sao'), 's'),
          **dict.fromkeys(('sta', 'ste', 'santa', 'sainte'), 'sta')}
@@ -138,10 +143,14 @@ def find(country, place, region=''):
     return None
 
 
+def _phrases(name):
+    words = key(re.sub(r'\bs(?:/|ur )\s*', 'sur ', name, flags=re.I)).split()
+    return {' '.join(words[i:j]) for i in range(len(words)) for j in range(i + 1, min(len(words), i + 8) + 1)}
+
+
 def french_town(name, lat, lon):
     """The commune near the FFC's point that the race is named after, or None ("Prix Roland Cornet")."""
-    words = key(re.sub(r'\bs(?:/|ur )\s*', 'sur ', name, flags=re.I)).split()
-    phrases = {' '.join(words[i:j]) for i in range(len(words)) for j in range(i + 1, min(len(words), i + 8) + 1)}
+    phrases = _phrases(name)
     near = {spelling: place.name for spelling, places in _country('FR')[0].items() for place in places
             if abs(place.lat - lat) < .2 and distance(lat, lon, place.lat, place.lon) <= SAME_TOWN_KM}
     if whole := [spelling for spelling in near if spelling in phrases and len(spelling) > 2 and spelling not in RACE_WORDS]:
@@ -157,6 +166,29 @@ def french_town(name, lat, lon):
     return near[next(iter(begins[longest]))] if longest and len(begins[longest]) == 1 else None
 
 
+@lru_cache(maxsize=1)
+def _departments():
+    rows = (line.split('\t') for line in DEPARTMENTS.read_text(encoding='utf-8').splitlines())
+    return {key(name): Department(name, *map(float, numbers)) for name, *numbers in rows}
+
+
+def race_point(name, lat, lon, department):
+    """(lat, lon, department, precision, km within which an earlier position stays) from the FFC's point.
+
+    Some event pages show the organiser's address: "Hautes Alpes - Veynes - Superdévoluy" at the committee in
+    Marseille. When the race's name says another department, far from the point, the name counts.
+    """
+    phrases = _phrases(name)
+    named = _departments().get(max(phrases & _departments().keys(), key=len, default=None))
+    if not named or distance(lat, lon, named.lat, named.lon) <= named.radius + NEXT_DOOR_KM:
+        return lat, lon, department, 'town', MOVED_KM
+    for spelling in sorted(phrases - RACE_WORDS, key=len, reverse=True):
+        towns = [p for p in _country('FR')[0].get(spelling, ()) if distance(p.lat, p.lon, named.lat, named.lon) <= named.radius]
+        if len(spelling) > 2 and len(towns) == 1:
+            return towns[0].lat, towns[0].lon, named.name, 'town', MOVED_KM
+    return named.lat, named.lon, named.name, 'area', named.radius
+
+
 def ffc_points(sources):
     """FFC event number -> (lat, lon, department) from the event pages read so far."""
     details = [record['ffcDetail'] for record in sources.values() if record.get('ffcDetail')]
@@ -170,12 +202,12 @@ def _ffc_number(race):
         ('FR-FFC-' + event_id(race[k]) for k in ('sourceUrl', 'updateSourceUrl') if race.get(k) and event_id(race[k])), None)
 
 
-def _follow_ffc(race, lat, lon, department):
+def _follow_ffc(race, lat, lon, department, precision, around):
     """The FFC's own point, and the town it stands for. A town of the last edition counts until the race clearly moves."""
     in_town = race.get('lat') is not None and race.get('precision') == 'town'
-    moved = in_town and distance(lat, lon, race['lat'], race['lon']) > MOVED_KM
+    moved = in_town and distance(lat, lon, race['lat'], race['lon']) > around
     if moved or not in_town:
-        race.update(lat=lat, lon=lon, precision='town')
+        race.update(lat=lat, lon=lon, precision=precision)
     if moved or not race.get('place') or key(race['place']) == key(department):
         if town := french_town(race['name'], lat, lon):
             race.update(place=town, region=race.get('region') or department)
@@ -194,7 +226,7 @@ def locate(confirmed, points):
         before = dict(race)
         number = _ffc_number(race)
         if number in points:
-            _follow_ffc(race, *points[number])
+            _follow_ffc(race, *race_point(race['name'], *points[number]))
         # The place of an FFC race is its department: "Vienne" is not the town of that name.
         elif not number and (race.get('lat') is None or race.get('precision') == 'country') and (
                 town := find(race['countryCode'], race.get('place'), race.get('region') or '')):
