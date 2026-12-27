@@ -602,6 +602,7 @@ honest User-Agent and only sources whose robots.txt allows reading.
 | `FPC` | PT | the season form of fpciclismo.pt/calendario (one POST) | classes 1.14/2.14 and names with Sub19 are junior races; 1.13 and the women's cup (1.19) only continue confirmed races |
 | `Cycling Ireland` (IE) and `Cycling Ireland (Ulster)` (GB) | IE, GB | the event feed behind cyclingireland.ie/events/find-an-event | no categories: only races confirmed as U19 in 2026; the county decides the country |
 | `Baden-Württemberg` | DE | PDF on wrsv.de, transcribed in `data/bawue-calendar-2027.json` | confirmed races, plus rows that name the juniors |
+| `NRW`, `SRB`, `RSV MV`, `RSV NDS` | DE | regional federations of Nordrhein-Westfalen, Sachsen, Mecklenburg-Vorpommern and Niedersachsen (since 27 December, see below) | no categories: only confirmed races |
 | `FRC`, `BCU` | RO, BG | The Events Calendar API of the federation site | road series without categories: only confirmed races |
 | `KZS`, `HBS` | SI, HR | month pages of prijavim.se and the leagues on each event page (weekly cache) | "OCK - mladinci" is a junior race |
 | `CFM` | MK | cfm.org.mk/api/races | the federation's junior categories |
@@ -627,10 +628,34 @@ published yet.
 **The PDF transcription** is used only while the page links that exact PDF. A
 new version appears in the report as `pdf_2027_review`.
 
+**German regional federations (27 December 2026).** rad-net.de, the national
+calendar, disallows automated reading, so each region needs its own source
+(`german_regions.py`; Niedersachsen is `LowerSaxony` in `national_calendars.py`):
+
+| Reader | Source | A date that does not count yet |
+| --- | --- | --- |
+| `NRW` | "Terminkalender Straße", the PDF linked on radsportverband-nrw.de; read by its column headings | "Termin bisher nur angelegt" |
+| `SRB` | the table on s-r-b.de/wettkaempfe-und-events | every status except "Ausgeschrieben" |
+| `RSV MV` | the events list on radsport-mv.de, with the national championships | "vorläufig", "voraussichtlich" and similar notes |
+| `RSV NDS` | The Events Calendar API of radsportverband-niedersachsen.de | "vorbehaltlich Zustimmung …" in the description |
+
+None of them gives age categories, so a row only continues a race confirmed as
+U19 last season. A row of ten days or more is a series of evening races without
+its race days and is skipped. `german_key` joins the names that change more than
+the edition number. These calendars may move a race more than six weeks, but only
+when they name the same town (`moves_in_town`). The note on the website says that
+the date comes from the regional federation (`published_in`; a new wording needs
+its translations in `src/lib/dict/race-data.ts`).
+
+Checked on the same day and not read: Bayern (a Google calendar, disallowed in
+robots.txt), Berlin (denies access), Schleswig-Holstein (touring rides only),
+Thüringen, Brandenburg, Hamburg and Saarland (no 2027 road dates yet). No working
+calendar was found for Hessen, Rheinland-Pfalz, Sachsen-Anhalt and Bremen.
+
 **Not readable or not final on 21 December 2026.** British Cycling and
 Cycling Time Trials deny automated access and rad-net.de disallows it in
 robots.txt, so Great Britain outside Northern Ireland and the rest of Germany
-have no reader. Serbia has published a proposal and Greece a draft; both wait
+had no reader. Serbia has published a proposal and Greece a draft; both wait
 for the final calendar. No 2027 road calendar was found for Bosnia and
 Herzegovina, Montenegro, Albania and Kosovo; Bulgaria and North Macedonia are
 read already but have not entered 2027 road races. (Greece is read since 23 December and Great Britain

@@ -41,6 +41,7 @@ from calendar_changes import missing_races
 from core import canonical, normalized, validate
 from event_lists import EVENT_LISTS
 from federation_lists import FEDERATION_LISTS
+from german_regions import CANCELLED, GERMAN_REGIONS, PROVISIONAL, REGIONAL_CALENDAR, german
 from federation_tables import CCF, EOP, FSCL, LDSF
 from pdf_table import parse_words, pdf_markup
 from season import PAST_YEARS, YEAR
@@ -95,7 +96,7 @@ INNER_EDITION = re.compile(r'(^|[,;]\s*|\s[–-]\s*)(?:\d{1,3}\.\s*|(?=[ivxlc]+\
 JUNIOR_WORDS = r'(?:juniors?|juniores|junioren|junior|jun|u19|sub19|mj|wj)'
 # A national championship over several days is not a stage race.
 CHAMPIONSHIP_NAME = re.compile(r'\bcampeonatos? naciona(?:l|is)\b|\bnational tt and road race championships?\b|'
-                               r'\bpanellinio protathlima dromoy\b|\borszaguti ob\b')
+                               r'\bpanellinio protathlima dromoy\b|\borszaguti ob\b|\bdeutsche meisterschaft stra\w*')
 CHAMPIONSHIP_STATUS = (f'National championship: {YEAR} dates of the whole event published in the official national federation calendar; '
                        'the day of the junior race is not published yet.')
 PUBLISHED_IN = 'in the official national federation calendar'
@@ -112,7 +113,9 @@ STOPWORDS = {'gran', 'premio', 'grand', 'prix', 'trofeo', 'trofeu', 'trophee', '
              # Championship words name a kind of race, not which one (Campionat de Menorca vs de Sabadell).
              'campionat', 'campeonato', 'campionato', 'championnat', 'championship', 'championships',
              'meisterschaft', 'kampioenschap', 'mistrzostwa', 'txapelketa', 'txapelketak', 'femeni', 'femenino',
-             'femenina', 'carrera', 'cursa', 'prueba', 'social'}
+             'femenina', 'carrera', 'cursa', 'prueba', 'social',
+             # "Großer Preis der Sparkasse …" and "Großer Preis der Stadtwerke …" (normalization drops ß).
+             'grosser', 'groer', 'preis', 'radrennen', 'kriterium'}
 
 
 def calendar_key(name):
@@ -263,6 +266,24 @@ def hungarian_key(name):
     return ' '.join(sorted(re.sub(r'(?<=\w{5})i$', '', t) for t in tokens)) or calendar_key(name)
 
 
+GERMAN_RACES = (  # titles that change more than the edition number from one season to the next
+    (re.compile(r'^(?:nrw meisterschaft strasse|lv meisterschaft strasse nrw)$'), 'lv meisterschaft strasse nrw'),
+    # The national championship as the regional and as the UCI calendar name it.
+    (re.compile(r'^deutsche meisterschaft strasse(?:nrennen)?\b|^national road championships germany$'), 'deutsche meisterschaft strasse'),
+    (re.compile(r'\bwerner (?:poco )?fruhjahrs cup\b'), 'werner fruhjahrs cup'),
+    (re.compile(r'\bolfener (?:poco )?fruhjahrs cup\b'), 'olfener fruhjahrs cup'),
+    (re.compile(r'\bschmitter nacht\b'), 'schmitter nacht'), (re.compile(r'\bvolksbank giro glandorf\b'), 'volksbank giro glandorf'),
+    (re.compile(r'\bgrosser diamant preis\b'), 'grosser diamant preis'), (re.compile(r'\bkleiner preis von buchholz\b'), 'kleiner preis von buchholz'),
+    (re.compile(r'\brund um den sachsenring\b'), 'rund um den sachsenring'), (re.compile(r'\bczorneboh\b'), 'bergfahren am czorneboh'),
+)
+
+
+def german_key(name):
+    """The regional calendars and last season's announcements name the same race differently."""
+    text = ' '.join(re.findall(r'[a-z0-9]+', german(name)))
+    return next((alias for pattern, alias in GERMAN_RACES if pattern.search(text)), None) or calendar_key(name)
+
+
 NAME_KEYS = {
     # KNWU race names are "<event> — <race>"; the race part changes every year.
     'NL': lambda name: calendar_key((name or '').split(' — ')[0]),
@@ -270,7 +291,7 @@ NAME_KEYS = {
     # "Купа Каблешково | ДК", "48. Trofej Učka Open – NP cestovni uspon": the series or title follows the name.
     'BG': lambda name: calendar_key((name or '').split(' | ')[0]),
     'HR': lambda name: calendar_key((name or '').split(' – ')[0]),
-    'GR': greek_key, 'LT': lithuanian_key, 'LU': luxembourg_key, 'DK': danish_key, 'HU': hungarian_key,
+    'GR': greek_key, 'LT': lithuanian_key, 'LU': luxembourg_key, 'DK': danish_key, 'HU': hungarian_key, 'DE': german_key,
 }
 
 
@@ -1507,7 +1528,7 @@ class TribeEvents:
         self.name, self.country, self.host = name, country, host
         self.categories = {normalized(c) for c in categories}
         self.title = title  # events of other categories are road events when the title says so
-        self.adapter = f'national-calendar-{name.lower()}-v1'
+        self.adapter = f"national-calendar-{name.lower().replace(' ', '-')}-v1"
 
     def page_url(self, page):
         return f'https://{self.host}/wp-json/tribe/events/v1/events?' + urlencode(
@@ -1559,6 +1580,24 @@ class TribeEvents:
     @staticmethod
     def new_race_class(entry, sex):
         return False
+
+
+class LowerSaxony(TribeEvents):
+    """Radsportverband Niedersachsen: licensed road, cross and gravel races are one category of its events.
+
+    "vorbehaltlich Zustimmung FK Rennsport/MTB" in the description: the date is not approved yet.
+    """
+    published_in = REGIONAL_CALENDAR
+    NOT_ROAD = re.compile(r'\bcross\w*|\bcyclo ?cross|cross\b|\bquerfeldein\w*|\bgravel\b|\bmtb\b|\bbahn\b')
+
+    def parse(self, body, url):
+        entries, more = super().parse(body, url)
+        notes = {str(e.get('id')): german(_text(str(e.get('description') or ''))) for e in json.loads(body)['events'] if isinstance(e, dict)}
+        for entry in entries:
+            entry.update(pending=bool(PROVISIONAL.search(notes.get(entry['eventId'], ''))),
+                         cancelled=bool(CANCELLED.search(german(entry['name']))),
+                         road=entry['road'] and not self.NOT_ROAD.search(german(entry['name'])))
+        return entries, more
 
 
 class PrijavimSe(SharedPages):
@@ -1709,7 +1748,8 @@ class CFM:
 
 READERS = (FCI(), RFEC(), CyclingVlaanderen(), KNWU(), SwissCycling(), BelgianCycling(), EJL(), NCF(), PZKol(),
            CyclingAustria(), FPC(), CyclingIreland('Cycling Ireland', 'IE'), CyclingIreland('Cycling Ireland (Ulster)', 'GB'),
-           BadenWuerttemberg(),
+           BadenWuerttemberg(), *GERMAN_REGIONS,
+           LowerSaxony('RSV NDS', 'DE', 'radsportverband-niedersachsen.de', ('Termine Radrennsport und CycloCross', 'Termine Radrennsport')),
            TribeEvents('FRC', 'RO', 'federatiadeciclism.ro', ('Sosea', 'CR Sosea'),
                        re.compile(r'\bnationale? de sosea\b|\bcriterium\b')),
            TribeEvents('BCU', 'BG', 'cycling.bg', ('Шосе', 'Критериум')),
@@ -2331,10 +2371,11 @@ def moved_edition(reader, entry, sex, found, by_source2026, numbered):
 
     Only a full name (a Belgian "STADEN" may be another race of that town), listed on
     one date, with one clear earlier edition and none this season; a calendar without
-    categories cannot move a race this far.
+    categories cannot move a race this far, unless it names the same town too (`moves_in_town`).
     """
     key = race_key(reader.country, entry['name'])
-    if getattr(reader, 'known_confirmed_only', False) or not numbered.one_date(entry, sex):
+    same_town = getattr(reader, 'moves_in_town', False) and not any(moved(r.get('place'), entry['place']) for r in found)
+    if (getattr(reader, 'known_confirmed_only', False) and not same_town) or not numbered.one_date(entry, sex):
         return []
     if len(key.split()) < 3 or not distinctive(key) or any(r['date'].startswith(f'{YEAR}-') for r in found):
         return []
