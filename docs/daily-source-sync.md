@@ -801,6 +801,12 @@ the place and the department the region. The nearest commune alone is not used: 
 A position from the last edition stays until the FFC's point is more than 15 km away. An open race stored without a
 position is read again the same day instead of waiting for its weekly turn.
 
+Some event pages show the organiser's office instead. The first run put the two races "Classic Région Sud U19 - Hautes
+Alpes" at the committee in Marseille, 98 km from that department. So when the name of a race contains a department
+(`data/departments.tsv`, only names of several words: "Landes" or "Nord" mean other things too) and the point is more than
+25 km outside it, the name counts: the commune of that department in the name, or else the middle of the department as an
+approximate position. The other 187 French positions of that run were inside their department.
+
 **Other countries.** The calendars name a town, and `data/places.tsv.gz` knows where it is. The list has the places of
 GeoNames (CC BY 4.0): towns above 500 inhabitants everywhere, communes or villages where a calendar names them, and
 places of the 2026 archive that GeoNames does not settle. `build_places.py` makes it by hand from the GeoNames
@@ -815,3 +821,9 @@ position. Among the other 20 are errors of the archive, such as La Palma (Murcia
 
 **No news for visitors.** `history.json` drives the push notifications and the digest, so these changes are only
 counted and not listed there.
+
+## Austria's calendar moved (26 December 2026)
+
+`cyclingaustria.at/kalender` answered 503 in the night of 26 December and 404 in the afternoon; the site now links to
+`/index.php/kalender`. The reader uses that address, which a Joomla site answers with and without rewritten URLs. It gives
+the same 162 events as before. Both approved road races have no junior category, so Austria has no published race yet.

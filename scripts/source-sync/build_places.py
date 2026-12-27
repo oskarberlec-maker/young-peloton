@@ -1,4 +1,5 @@
-"""Build data/places.tsv.gz, the list of European places that `locations.py` reads. Run by hand, not by the daily workflow.
+"""Build data/places.tsv.gz, the list of European places that `locations.py` reads, and data/departments.tsv. Run by hand,
+not by the daily workflow.
 
     py scripts/source-sync/build_places.py <directory with the GeoNames files>
 
@@ -18,7 +19,7 @@ import sys
 import zipfile
 from pathlib import Path
 
-from locations import FILE, SAME_TOWN_KM, distance, find, key
+from locations import DEPARTMENTS, FILE, SAME_TOWN_KM, distance, find, key
 
 ROOT = Path(__file__).resolve().parents[2]
 COUNTRIES = ('AD AL AT BA BE BG CH CY CZ DE DK EE ES FI FR GB GR HR HU IE IT LT LU LV MC MD ME MK MT NL NO PL PT RO RS SE SI SK SM XK').split()
@@ -34,6 +35,9 @@ OTHER_SPELLINGS = ('BE', 'BG', 'CH', 'CY', 'ES', 'GR', 'IE', 'LU', 'MK', 'RS')
 LATIN = re.compile("^[A-Za-zÀ-ɏḀ-ỿ' .()/-]{3,40}$")
 ALPHABETS = {**dict.fromkeys(('GR', 'CY'), re.compile("^[Ͱ-Ͽἀ-῿' .()/-]{3,40}$")),
              **dict.fromkeys(('BG', 'MK', 'RS', 'ME', 'BA'), re.compile("^[Ѐ-ӿ' .()/-]{3,40}$"))}
+# GeoNames has these departments in English, or spelled differently.
+FRENCH_NAMES = {'21': "Côte-d'Or", '2A': 'Corse-du-Sud', '2B': 'Haute-Corse', '31': 'Haute-Garonne', '41': 'Loir-et-Cher',
+                '54': 'Meurthe-et-Moselle', '59': 'Nord', '84': 'Vaucluse', '95': "Val-d'Oise"}
 REGION_WORDS = re.compile(r'^(?:provinc(?:ia|e|ie) (?:de |d |da |di |of |van )?|canton (?:of |de |du )?|region |kanton )|(?: province| region| county| canton)$')
 
 
@@ -97,6 +101,20 @@ def places(folder):
                    '' if french else '.'.join(filter(None, row['region'])), '|'.join(sorted(o for o in row['others'] if len(o) > 2)))
 
 
+def departments(folder):
+    """French departments with a name of several words: the middle of their communes and the distance of the farthest."""
+    names, communes = {}, collections.defaultdict(list)
+    for p in lines(folder, 'FR'):
+        if p[7] == 'ADM2':
+            names[p[11]] = FRENCH_NAMES.get(p[11], p[1])
+        elif p[7] == 'ADM4':
+            communes[p[11]].append((float(p[4]), float(p[5])))
+    for code, name in sorted(names.items()):
+        if len(key(name).split()) > 1:
+            lat, lon = (sum(values) / len(values) for values in zip(*communes[code]))
+            yield name, f'{lat:.2f}', f'{lon:.2f}', str(round(max(distance(lat, lon, *c) for c in communes[code])))
+
+
 def archive_places():
     """Places of the 2026 races that GeoNames does not settle, with one known position each."""
     found = collections.defaultdict(set)
@@ -123,6 +141,7 @@ def write(listed, regions):
 
 
 def main(folder):
+    DEPARTMENTS.write_text(''.join('\t'.join(row) + '\n' for row in departments(folder)), encoding='utf-8', newline='\n')
     known, listed = regions(folder), list(places(folder))
     write(listed, known)
     archive = list(archive_places())  # looks them up in the file just written

@@ -116,6 +116,27 @@ class Locate(unittest.TestCase):
         _, moved = self.located(race('FR', 'Feurs', 'Loire', lat=45.74, lon=4.23, precision='town', **known), points)
         self.assertEqual((moved['lat'], moved['place']), (46.04, 'Loire'))
 
+    def test_the_address_of_the_organiser_is_not_the_race(self):
+        # The FFC shows both races at the committee's office in Marseille, 98 km from the department in their name.
+        office = {'FR-FFC-1': (43.34903, 5.43399, 'Bouches-du-Rhône')}
+        published = dict(officialEventId='FR-FFC-1', lat=43.34903, lon=5.43399, precision='town')
+        for name, town in (('Classic Région Sud U19 - Hautes Alpes - Veynes - Superdévoluy', 'Veynes'),
+                           ('Classic Région Sud U19 - HAUTES ALPES - LE DEVOLUY', 'Dévoluy')):
+            for place, region in (('', 'Hautes-Alpes'), ('Bouches-du-Rhône', '')):  # the last edition's region, or a new race
+                _, found = self.located(race('FR', place, region, name=name, **published), office)
+                self.assertEqual((found['place'], found['region'], found['precision']), (town, 'Hautes-Alpes', 'town'))
+                self.assertLess(loc.distance(found['lat'], found['lon'], 44.6, 5.9), 25)
+        # No town in the name: the middle of the department, unless the last edition knew better.
+        _, found = self.located(race('FR', 'Bouches-du-Rhône', name='Tour des Hautes-Alpes', **published), office)
+        self.assertEqual((found['place'], found['precision'], found['lat']), ('Hautes-Alpes', 'area', 44.58))
+        known = {**published, 'lat': 44.56, 'lon': 6.08}
+        self.assertEqual(self.located(race('FR', 'Gap', 'Hautes-Alpes', name='Tour des Hautes-Alpes', **known), office)[0], [])
+
+    def test_a_start_next_door_and_a_name_with_other_meanings(self):
+        for name, point in (("TOUR DE L'ILLE ET VILAINE", (48.08, -0.76, 'Mayenne')), ('Tour des Landes U19', (44.6, -0.5, 'Gironde')),
+                            ("La côte d'Or Classic U19", (47.433, 4.421, "Côte-d'Or"))):
+            self.assertEqual(loc.race_point(name, *point), (*point, 'town', loc.MOVED_KM), name)
+
 
 class PublishedLocation(OpenRaceScan):
     """One whole run: the point reaches the website, the change history stays silent."""

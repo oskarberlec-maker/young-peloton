@@ -128,7 +128,7 @@ class Austria(unittest.TestCase):
                  at_item('B' * 32, '2027-06-06', 'So, 6. Juni 2027', 'Glocknerkönig', 'Cycling 4 All'),
                  at_item('C' * 32, '2027-03-02', 'Mo, 1. März 2027', 'Wrong date'),
                  at_item('D' * 32, '2026-12-27', 'So, 27. Dezember 2026', 'Old season')]
-        url = 'https://cyclingaustria.at/kalender?view=events&page=2'
+        url = 'https://cyclingaustria.at/index.php/kalender?view=events&page=2'
         entries, more = reader.parse(''.join(items), url)
         got = {e['eventId']: e for e in entries}
         self.assertEqual(sorted(got), sorted([AT_ID, 'A' * 32, 'B' * 32]))
@@ -140,7 +140,12 @@ class Austria(unittest.TestCase):
         self.assertFalse(got['B' * 32]['road'])  # a mass ride
         self.assertEqual(more, [])
         _, more = reader.parse(''.join(items[:1] * 20), url)
-        self.assertEqual(more, ['https://cyclingaustria.at/kalender?view=events&page=3'])
+        self.assertEqual(more, ['https://cyclingaustria.at/index.php/kalender?view=events&page=3'])
+        # The address without index.php was gone on 26 December 2026; a stored link to it is still this calendar.
+        self.assertEqual(reader.seeds(), ['https://cyclingaustria.at/index.php/kalender?view=events&page=1'])
+        for page in ('https://cyclingaustria.at/kalender', 'https://www.cyclingaustria.at/index.php/kalender/', *more):
+            self.assertTrue(reader.covers(page), page)
+        self.assertFalse(reader.covers('https://cyclingaustria.at/index.php/news'))
 
     def test_categories_and_fields_from_the_event_page(self):
         reader = nc.CyclingAustria()
