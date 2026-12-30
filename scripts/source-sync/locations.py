@@ -35,7 +35,9 @@ ARTICLES = {'s', 'sta', 'la', 'le', 'les', 'l', 'd', 'de', 'du', 'des', 'sur', '
 # Words of French race names that are also a commune, or begin the name of one.
 RACE_WORDS = set("""anjou art basse bois bourg bretagne cap champ champs chapelle chateau circuit coeur cote courses dame dames fete fontaine
     france grand grande grands haut haute hautes hauts ligne loire marche mont montagne monts notre pays petit petite pierre plaine pont port
-    prix route routes sous souvenir tour tours val vallee vallees vallons vert verte village villages ville""".split())
+    prix route routes sous souvenir tour tours val vallee vallees vallons vert verte village villages ville hommes""".split())
+# "TOURS - EUROPE" near the city of Tours is that city, "MONTS - Access" near Monts that town.
+CITIES = {'tours', 'monts'}
 # The German calendar names the regional federation, not the state.
 FEDERATIONS = {'DE': {'bad': 'baden wurttemberg', 'wtb': 'baden wurttemberg'}}
 
@@ -153,7 +155,7 @@ def french_town(name, lat, lon):
     phrases = _phrases(name)
     near = {spelling: place.name for spelling, places in _country('FR')[0].items() for place in places
             if abs(place.lat - lat) < .2 and distance(lat, lon, place.lat, place.lon) <= SAME_TOWN_KM}
-    if whole := [spelling for spelling in near if spelling in phrases and len(spelling) > 2 and spelling not in RACE_WORDS]:
+    if whole := [spelling for spelling in near if spelling in phrases and len(spelling) > 2 and spelling not in RACE_WORDS - CITIES]:
         return near[max(whole, key=len)]
     # "Grand Prix de Romans" for Romans-sur-Isère, when only one commune nearby begins like that.
     begins = collections.defaultdict(set)
@@ -208,10 +210,11 @@ def _follow_ffc(race, lat, lon, department, precision, around):
     moved = in_town and distance(lat, lon, race['lat'], race['lon']) > around
     if moved or not in_town:
         race.update(lat=lat, lon=lon, precision=precision)
-    if moved or not race.get('place') or key(race['place']) == key(department):
+    misread = key(race.get('place')) in RACE_WORDS - CITIES  # "Open HOMMES ET FEMMES" is not in the village of Hommes
+    if moved or misread or not race.get('place') or key(race['place']) == key(department):
         if town := french_town(race['name'], lat, lon):
             race.update(place=town, region=race.get('region') or department)
-        elif moved:
+        elif moved or misread:
             race['place'] = department
 
 

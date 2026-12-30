@@ -446,7 +446,7 @@ these classes.
 | Left out | Why |
 | --- | --- |
 | Elite and Open 1 only (1.12.1, 1.12.4) | Juniors rode in 44 % of the 2026 races |
-| Access only (1.27, 1.27.2 to 1.27.4) | Local beginners' races, about 900 a year; an editorial decision, not a missing reader |
+| Access only (1.27, 1.27.2 to 1.27.4) | Local beginners' races, about 900 a year; an editorial decision, not a missing reader. Published as a women's race when the title names U19 women (30 December, below) |
 | A name that states only other ages (U15, U17, Masters) | Not a race for juniors |
 
 - The record carries `openRace: 1` and a status that says the juniors start with adults.
@@ -852,3 +852,31 @@ counted and not listed there.
 `cyclingaustria.at/kalender` answered 503 in the night of 26 December and 404 in the afternoon; the site now links to
 `/index.php/kalender`. The reader uses that address, which a Joomla site answers with and without rewritten URLs. It gives
 the same 162 events as before. Both approved road races have no junior category, so Austria has no published race yet.
+
+## French races for U19 women, Estonian classes and last year's edition (30 December 2026)
+
+**French titles that name U19 women.** Women of 17 and older may start in the men's U17 and Access races (FFC rules,
+Titre II Route, art. 2.1.12). The class of such a race is 1.31 (U17) or 1.27 (Access), and only the title says that the
+women race too: "VINEUIL - U17H + F U19 et +". `ffc_discovery.WOMEN_U19` knows the spellings ("F U19 et +",
+"Femmes U 19", "FU19+", "féminines J-S", "Femmes 17 ans et +", "U19 F"). Such a race is an open race for women, and its
+status says who else starts. The men of the race are not published: U17 riders are too young, and Access-only races of men
+stay out as before. "U17 + F" or "Access H/F" without the age is not enough. The women's class 1.34 accepts the same
+spellings, and `is_settled` reads a page again the same day when a rule like this one changes its answer.
+
+The event page now settles a race that last year's results had left `conditional`; before, it stayed a review item
+("U19 eligibility needs confirmation") although this season's page states the field.
+
+**Estonia.** The list on ejl.ee has the first day and no classes. The reader now opens the event page (`EJL.parse_detail`,
+weekly cache) for the last day, the place and the classes MJ, NJ or M/NJ. When the page names none, it reads the race guide
+linked there ("juhend", a PDF on portaal.ejl.ee), but only a guide that mentions this season. Most guides appear a few weeks
+before the race; until then an event only continues a race confirmed as U19. A class list at the end of the name
+("(M/NU, M/NE)") is complete, so nothing else is read. "võistlus jääb ära" in the name is a cancelled race. `estonian_key` recognises
+the championships and tours whose sponsor changes. Checked on the 15 events of 2026 the archive has as
+confirmed: for 9 the reader finds exactly the archived categories; the pages of five time trials name no class, and the guide
+of the cancelled Otepää Rattaralli was not checked.
+
+**Last year's edition** (`edition_links.py`). Editions are matched by name, but French organisers reword the title every
+year. The FFC keeps the event number, so a published race without `source2026Id` gets the earlier race with the same number
+when the categories overlap, the dates are within 60 days of the anniversary and a word that names the race is in both titles
+("VANDEINS", not "Open" or "Prix"). 51 of 58 such pairs are linked; the others moved to another town or have a record that
+already continues them. `linkedToEarlierEdition` in `status.json` counts them. Riders who saved last year's race hear about the new date.
