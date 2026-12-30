@@ -60,6 +60,9 @@ describe('interface translations', () => {
     expect(raceNote('2027 dates published in the official calendar of the regional federation.', 'de')).toBe('Termine 2027 im offiziellen Kalender des Landesverbands veröffentlicht.');
     expect(raceNote('National championship: 2028 dates of the whole event published in the official calendar of the regional federation; the day of the junior race is not published yet.', 'sl')).toBe('Državno prvenstvo: datumi celotnega dogodka v 2028 so objavljeni v uradnem koledarju regionalne zveze; dan mladinske dirke še ni objavljen.');
     expect(raceNote('2027 dates published on the official website of the organiser.', 'de')).toBe('Termine 2027 auf der offiziellen Website des Veranstalters veröffentlicht.');
+    // French races whose title names U19 women (scripts/source-sync/ffc_discovery.py, OPEN_STATUS).
+    expect(raceNote('Open race for women: U19 women start together with U17 boys; 2028 dates published on the FFC calendar.', 'sl')).toBe('Odprta dirka za ženske: mladinke štartajo skupaj s kadeti (U17); datumi za 2028 so objavljeni v koledarju FFC.');
+    expect(raceNote('Open race for women: U19 women start together with Access riders (FFC entry level); 2027 dates published on the FFC calendar.', 'fr')).toBe('Course ouverte aux femmes : les juniors femmes partent avec les coureurs Access (premier niveau FFC) ; dates 2027 publiées au calendrier FFC.');
     expect(raceNote('Verified from the 2028 UCI Men Junior calendar and competition details.', 'de')).toBe('Geprüft anhand des UCI-Kalenders 2028 Junioren und der Wettbewerbsdetails.');
     expect(raceNote('2028 is mentioned in a note nobody translated.', 'fr')).toBe('2028 is mentioned in a note nobody translated.');
   });

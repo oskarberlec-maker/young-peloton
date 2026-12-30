@@ -24,6 +24,7 @@ from pdf_evidence import pdf_evidence
 from season import (YEAR, PAST_YEARS, CONFIRMED, UCI_ID, UCI_DETAIL, YEAR_PATTERN, in_season, published_editions,
                     latest_editions, carried_state)
 from conflicts import reconcile
+from edition_links import link_editions
 from ffc_discovery import event_id as ffc_event_id, calendar_entries as ffc_entries, detail as ffc_detail, non_junior_detail, follow_open_race, is_other_event, nearest_edition
 from confirmations import edition as new_edition
 from calendar_changes import apply_cancellations
@@ -58,6 +59,9 @@ def load_races():
         raise ValueError('Duplicate race IDs')
     return races
 
+
+
+UNCONFIRMED = f'{YEAR} date found but U19 eligibility needs confirmation'
 
 
 def _canonical_or_none(value):
@@ -261,7 +265,7 @@ def run(args):
                                 'adapter': observed['adapter'], 'previousFields': {k: target[k] for k in fields}})
             return changes, {**observed, 'targetRaceId': target['id']}
         if race.get('bucket', 'confirmed') != 'confirmed':
-            raise ValueError(f'{YEAR} date found but U19 eligibility needs confirmation')
+            raise ValueError(UNCONFIRMED)
         return [{'newEdition': edition(race, fields, url, now), 'sourceUrl': url, 'adapter': observed['adapter']}], observed
 
     uci_responses = {}
@@ -383,6 +387,8 @@ def run(args):
                     record['ffcNonJunior'] = non_junior_detail(page, read_url) if not record['ffcDetail'] else None
                     if record['ffcDetail']:
                         supported = max(1, supported)
+                        # The event page itself states the field, whatever is known of last season's race.
+                        parse_errors = [error for error in parse_errors if error['reason'] != UNCONFIRMED]
                 except (ValueError, KeyError, TypeError) as e:
                     parse_errors.append({'reason': str(e)[:200]})
                 candidates.extend(calendar_links(page, read_url, known_names))
@@ -834,6 +840,7 @@ def run(args):
     counts['newRacesTidied'] = len(tidy_new_races(confirmed, now, history))
     counts['placesFilled'] = len(fill_places(confirmed, national_places, now, history))
     counts['emptyTextRepaired'] = len(repair_empty_text(confirmed))
+    counts['linkedToEarlierEdition'] = len(link_editions(confirmed, by_id.values()))
     counts['locationsFilled'] = len(locate(confirmed, ffc_points(state['sources'])))
 
     # A source-wide template change should not rewrite many races at once.

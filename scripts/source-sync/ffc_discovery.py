@@ -123,11 +123,19 @@ def explicit_junior_category(page, code):
 # Open fields (Annexe II labels, checked 2026-12-16): juniors start with riders of other categories.
 OPEN_FOR_ALL = re.compile(r'1\.52(?:\.0)?')         # "Contre-la-Montre pour toutes et tous"
 OPEN_WOMEN = re.compile(r'[12]\.34(?:\.0)?')        # "Femmes", only when the title names U19 / juniors
+# Women of 17 and older may start in the men's U17 and Access races (Titre II Route, art. 2.1.12). Published only when
+# the title says so: "U17 + F U19 et +", "Access + Femmes U19", "U17 + féminines J-S" (juniors, seniors), "Femmes 17 ans et +".
+WITH_U17 = re.compile(r'[12]\.31(?:\.0)?')
+WITH_ACCESS = re.compile(r'[12]\.27(?:\.[0234])?')
+_F, _U19 = r'(?:f|femmes?|feminines?|feminin|filles?|dames?)', r'(?:u ?-?19|17 ans (?:et )?(?:\+|plus)|j ?[-/]? ?s\b|juniors?)'
+WOMEN_U19 = re.compile(rf'\b{_F} ?\(?{_U19}|\bu ?-?19 ?(?:et )?{_F}\b')
 OPEN_STATUS = {
     'M/Ž': 'Open time trial for all riders, men and women of every category (FFC code 1.52 "Contre-la-Montre pour '
            f'toutes et tous"); {YEAR} date published on the FFC calendar.',
     'U19W': 'Open women\'s race: U19 riders start with women of every other category (FFC class "Femmes"); '
             f'{YEAR} dates published on the FFC calendar.',
+    'U17': f'Open race for women: U19 women start together with U17 boys; {YEAR} dates published on the FFC calendar.',
+    'Access': f'Open race for women: U19 women start together with Access riders (FFC entry level); {YEAR} dates published on the FFC calendar.',
 }
 
 
@@ -137,7 +145,8 @@ OPEN_STATUS = {
 OPEN_LICENCE = re.compile(r'[12]\.(?:12\.[567]|24(?:\.[012])?|25(?:\.[01])?)')
 OPEN_LICENCE_STATUS = ('Open race: U19 riders with an Open licence start together with adults (FFC class "Open"); '
                        f'{YEAR} dates published on the FFC calendar.')
-WOMEN_TOO = re.compile(r'\bh ?[/+&-] ?f\b|\bf ?[/+&-] ?h\b|\+ ?f\b|(?:[,+&]|\bet\b) ?(?:\w+ )?(?:femmes?|dames?|feminin\w*)\b'
+WOMEN_TOO = re.compile(r'\bh ?(?:[/+&-]|et) ?f\b|\bf ?(?:[/+&-]|et) ?h\b|\+ ?f\b|\bu ?19 et f\b|\d ?- ?(?:femmes?|dames?)\b'
+                       r'|(?:[,+&]|\bet\b) ?(?:\w+ )?(?:femmes?|dames?|feminin\w*)\b'
                        r'|\bhommes?\b.*\b(?:femmes?|dames?)\b|\b(?:femmes?|dames?)\b.*\bhommes?\b')
 WOMEN = re.compile(r'\b(?:femmes?|dames?|feminin\w*|ladies)\b')
 OTHER_AGES = re.compile(r'\b(?:u ?1[1357]|cadet\w*|minimes?|benjamins?|masters?|gentlem[ae]n|ecoles? de velo)\b')
@@ -154,8 +163,11 @@ def open_field(code, name):
     kind = 'Stage race' if code.startswith('2.') else 'Road race'
     if OPEN_FOR_ALL.fullmatch(code):
         return 'M/Ž', 'Time trial', OPEN_STATUS['M/Ž']
-    if OPEN_WOMEN.fullmatch(code) and re.search(r'\b(?:u ?19|juniors?)\b', text):
+    if OPEN_WOMEN.fullmatch(code) and (re.search(r'\b(?:u ?19|juniors?)\b', text) or WOMEN_U19.search(text)):
         return 'U19W', kind, OPEN_STATUS['U19W']
+    for classes, others in ((WITH_U17, 'U17'), (WITH_ACCESS, 'Access')):
+        if classes.fullmatch(code) and WOMEN_U19.search(text) and not re.search(r'\bsauf\b', text):
+            return 'U19W', kind, OPEN_STATUS[others]
     if open_licence_class(code) and (not OTHER_AGES.search(text) or re.search(r'\bopen|\bu ?19\b|\bjuniors?\b', text)):
         text = re.sub(r'\bsauf (?:les )?(?:femmes?|dames?)\b', ' ', text)
         sex = 'M/Ž' if WOMEN_TOO.search(text) else 'U19W' if WOMEN.search(text) else 'U19M'
@@ -208,7 +220,7 @@ def detail(page, url, now):
         kind = 'Time trial'
     # Explicit gender in the name must not contradict the event code.
     if (sex == 'U19M' and re.search(r'\b(feminin\w*|femmes|women|dames)\b', normalized(name))
-            or sex == 'U19W' and re.search(r'\b(masculin\w*|hommes|men)\b', normalized(name))):
+            or sex == 'U19W' and not opened and re.search(r'\b(masculin\w*|hommes|men)\b', normalized(name))):
         return None
     base = {'id': 'FR-FFC-' + eid, 'name': name, 'countryCode': 'FR', 'country': 'France',
             'sex': sex, 'date': f'{YEAR}-01-01', 'enddate': f'{YEAR}-01-01', 'place': page.lines[i+1],

@@ -39,10 +39,11 @@ from urllib.parse import urlencode, urljoin, urlsplit, parse_qs, parse_qsl
 
 from calendar_changes import missing_races
 from core import canonical, normalized, validate
-from event_lists import EVENT_LISTS
+from event_lists import EVENT_LISTS, PagedClasses
 from federation_lists import FEDERATION_LISTS
 from german_regions import CANCELLED, GERMAN_REGIONS, PROVISIONAL, REGIONAL_CALENDAR, german
 from federation_tables import CCF, EOP, FSCL, LDSF
+from pdf_evidence import run_pdftotext
 from pdf_table import parse_words, pdf_markup
 from season import PAST_YEARS, YEAR
 
@@ -96,7 +97,8 @@ INNER_EDITION = re.compile(r'(^|[,;]\s*|\s[–-]\s*)(?:\d{1,3}\.\s*|(?=[ivxlc]+\
 JUNIOR_WORDS = r'(?:juniors?|juniores|junioren|junior|jun|u19|sub19|mj|wj)'
 # A national championship over several days is not a stage race.
 CHAMPIONSHIP_NAME = re.compile(r'\bcampeonatos? naciona(?:l|is)\b|\bnational tt and road race championships?\b|'
-                               r'\bpanellinio protathlima dromoy\b|\borszaguti ob\b|\bdeutsche meisterschaft stra\w*')
+                               r'\bpanellinio protathlima dromoy\b|\borszaguti ob\b|\bdeutsche meisterschaft stra\w*|'
+                               r'\beesti (?:ja balti )?meistrivoistlused\b')
 CHAMPIONSHIP_STATUS = (f'National championship: {YEAR} dates of the whole event published in the official national federation calendar; '
                        'the day of the junior race is not published yet.')
 PUBLISHED_IN = 'in the official national federation calendar'
@@ -284,6 +286,25 @@ def german_key(name):
     return next((alias for pattern, alias in GERMAN_RACES if pattern.search(text)), None) or calendar_key(name)
 
 
+# "Unibet esitleb Kalevi Meistrivõistlused kriteeriumis" is "Kalevi MV kriteeriumisõidus" a year later: the sponsor comes and goes.
+ESTONIAN_TITLE = re.compile(r'\b(eesti|kalevi|tallinna|tartu) (?:mv|meistrivois\w+) (kriteerium|grupisoi|punktisoi|eraldistar)')
+ESTONIAN_RACES = ((re.compile(r'\btartu noorte ?tuur\b'), 'tartu noorte tuur'), (re.compile(r'\belva tanavasoit\b'), 'elva tanavasoit'),
+                  (re.compile(r'\botepaa (?:ratta)?ralli\b'), 'otepaa rattaralli'))
+
+
+def estonian_key(name):
+    """One key for a championship or tour whose sponsor or spelling changes.
+
+    "Eesti Meistrivõistlused Kriteeriumis / 68. Elva Tänavasõit" is the street race of Elva, which held the championship.
+    """
+    text = normalized(re.sub(r'\([^()]*\)\s*$', '', name or ''))
+    for pattern, key in ESTONIAN_RACES:
+        if pattern.search(text):
+            return key
+    title = ESTONIAN_TITLE.search(text)
+    return f'{title[1]} meistrivoistlused {title[2]}' if title else calendar_key(name)
+
+
 NAME_KEYS = {
     # KNWU race names are "<event> — <race>"; the race part changes every year.
     'NL': lambda name: calendar_key((name or '').split(' — ')[0]),
@@ -291,7 +312,7 @@ NAME_KEYS = {
     # "Купа Каблешково | ДК", "48. Trofej Učka Open – NP cestovni uspon": the series or title follows the name.
     'BG': lambda name: calendar_key((name or '').split(' | ')[0]),
     'HR': lambda name: calendar_key((name or '').split(' – ')[0]),
-    'GR': greek_key, 'LT': lithuanian_key, 'LU': luxembourg_key, 'DK': danish_key, 'HU': hungarian_key, 'DE': german_key,
+    'GR': greek_key, 'LT': lithuanian_key, 'LU': luxembourg_key, 'DK': danish_key, 'HU': hungarian_key, 'DE': german_key, 'EE': estonian_key,
 }
 
 
@@ -897,17 +918,27 @@ class BelgianCycling(TranscribedPDF):
         return False
 
 
-class EJL:
-    """Eesti Jalgratturite Liit: the season list shows no age categories.
+class EJL(PagedClasses):
+    """Eesti Jalgratturite Liit: the season list shows no age categories and only the first day.
 
-    Road races are matched only to known U19-confirmed races; a new race is
-    added only when its name lists a junior field (MJ/NJ, M/NJ).
+    The junior classes ("MJ" men, "NJ" women, "M/NJ" both) are in the name, on
+    the event's page or in the race guide that page links ("JUHEND", a PDF). Most
+    guides appear a few weeks before the race; until then an event only
+    continues a race confirmed as U19.
     """
     name, country, adapter = 'EJL', 'EE', 'national-calendar-ejl-v1'
     host = 'ejl.ee'
-    known_confirmed_only = True
+    no_categories = True
     ITEM = re.compile(r'href="(https://ejl\.ee/voistlus/(\d{1,8}))">.*?<small>(\d{2})\.(\d{2})\.(\d{4})</small>.*?'
                       r'js-listjs-discipline">([^<]*)<.*?js-listjs-name">([^<]*)<.*?js-listjs-category">([^<]*)<', re.S)
+    HEADER = re.compile(r'<small class="ms-1">\s*(\d{2})\.(\d{2})(?:-(\d{2})\.(\d{2}))?\.(\d{4})\s*</small></p>\s*<h1[^>]*>(.*?)</h1>(.*?)<footer', re.S)
+    PLACE = re.compile(r'<h4[^>]*>(.*?)</h4>', re.S)
+    GUIDE = re.compile(r'<a href="(https://portaal\.ejl\.ee/files/[0-9a-f-]{36}\.pdf)"[^>]*>([^<]*juhend[^<]*)</a>', re.I)
+    JUNIOR = re.compile(r'\b(M/N|N/M|M|N)J\b')
+    # "(M/NJ, M/NU, M/NE, M/N19-80+)" at the end of a name lists every class of the event.
+    NAMED = re.compile(r'\(((?:[MN](?:/[MN])?(?:[JUE]\b|\d\d)[^,()]*,? ?)+)\)\s*$')
+    # "VIII Otepää Rattaralli - võistlus jääb ära": cancelled.
+    CANCELLED = re.compile(r'\s*[-–(]*\s*(?:\bvõistlus\s+)?\bjääb\s+ära\b.*$', re.I)
 
     def seeds(self):
         return ['https://ejl.ee/voistlused/voistluskalender/']
@@ -919,6 +950,10 @@ class EJL:
         p = urlsplit(url)
         return p.hostname == self.host and bool(re.fullmatch(r'/voistlus/\d{1,8}/?', p.path))
 
+    def junior_sexes(self, text):
+        found = {letter for label in self.JUNIOR.findall(text) for letter in label.split('/')}
+        return {sex for letter, sex in (('M', 'U19M'), ('N', 'U19W')) if letter in found}
+
     def parse(self, body, url):
         entries = []
         for href, rid, day, month, year, discipline, name, category in self.ITEM.findall(body):
@@ -928,22 +963,45 @@ class EJL:
                 date = dt.date(int(year), int(month), int(day)).isoformat()
             except ValueError:
                 continue
-            name = html.unescape(name).strip()
+            listed = html.unescape(name).strip()
+            name = self.CANCELLED.sub('', listed)
+            named = self.NAMED.search(name)
+            sexes = self.junior_sexes(named[1]) if named else {'U19M', 'U19W'}
             entries.append(_entry(eventId=rid, name=name, date=date, discipline='MNT', category=html.unescape(category).strip(),
-                                  sexes={'U19M', 'U19W'}, uci=normalized(category) == 'uci', road=True,
+                                  sexes=sexes, confirmedOnly=set() if named else sexes, fields=dict.fromkeys(sexes, 'junior') if named else {},
+                                  uci=normalized(category) == 'uci', road=True, cancelled=name != listed,
                                   place='', region='', sourceUrl=href, calendarUrl=url))
         return entries, []
 
-    @staticmethod
-    def new_race_class(entry, sex):
-        groups = re.search(r'\(([^()]*)\)\s*$', entry['name'])
-        if not groups:
-            return False
-        fields = {g.strip().upper() for g in groups.group(1).split(',')}
-        return ('M/NJ' in fields) or ('MJ' in fields if sex == 'U19M' else 'NJ' in fields)
-
     def needs_detail(self, entry):
-        return False
+        return not entry['cancelled']
+
+    def parse_detail(self, body, entry, guide=''):
+        """Days, place and junior classes of one event; None when the page is not this event's."""
+        header = self.HEADER.search(body)
+        if not header or _text(header[6]) != ' '.join(entry['name'].split()):
+            return None
+        day, month, last_day, last_month, year = header.groups()[:5]
+        try:
+            first = dt.date(int(year), int(month), int(day))
+            last = dt.date(int(year), int(last_month or month), int(last_day or day))
+        except ValueError:
+            return None
+        if first.isoformat() != entry['date'] or not 0 <= (last - first).days <= 20:
+            return None
+        named, place = self.NAMED.search(entry['name']), self.PLACE.search(header[7])
+        if str(YEAR) not in guide:
+            guide = ''  # last season's guide
+        juniors = self.junior_sexes(named[1] if named else f'{_text(header[7])} {guide}')
+        # Without a class list the page says nothing about the juniors.
+        fields = dict.fromkeys(juniors, 'junior') if juniors or named else dict.fromkeys(('U19M', 'U19W'), 'known')
+        return {'sexes': set(fields), 'classes': sorted({'U19M': 'MJ', 'U19W': 'NJ'}[sex] for sex in juniors), 'fields': fields,
+                'place': _text(place[1])[:80] if place else '', 'days': (last - first).days + 1, 'cancelled': False, 'enddate': last.isoformat()}
+
+    def guide_link(self, body, detail):
+        """The race guide to read, when the page itself names no junior class."""
+        link = None if detail['classes'] else self.GUIDE.search(body)
+        return link and link[1]
 
 
 class NCF:
@@ -1913,6 +1971,14 @@ def fetch_details(fetcher, reader, entries, cache=None, today=None):
     return len(needed)
 
 
+def _guide_text(fetcher, link):
+    """The text of a race guide (PDF); empty when it cannot be read, so the page alone counts until the next check."""
+    try:
+        return run_pdftotext(fetcher.get(link, {})['body'], '-layout', '-nopgbrk')
+    except Exception:
+        return ''
+
+
 def _fetch_classes(fetcher, reader, entries, cache, today):
     if not entries:
         return cache  # a failed or empty calendar read keeps what is known
@@ -1930,7 +1996,10 @@ def _fetch_classes(fetcher, reader, entries, cache, today):
             response = fetcher.get(entry['sourceUrl'], {})
             if response.get('redirectedHost'):
                 continue
-            detail = reader.parse_detail(response['body'].decode('utf-8', errors='replace'), entry)
+            body = response['body'].decode('utf-8', errors='replace')
+            detail = reader.parse_detail(body, entry)
+            if detail and hasattr(reader, 'guide_link') and (link := reader.guide_link(body, detail)):
+                detail = reader.parse_detail(body, entry, _guide_text(fetcher, link)) or detail
         except Exception:
             continue
         if detail is not None:
